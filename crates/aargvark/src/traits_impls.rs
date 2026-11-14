@@ -77,7 +77,7 @@ auto_from_str!("INT", i32);
 
 auto_from_str!("INT", i64);
 
-auto_from_str!("INT", f32);
+auto_from_str!("NUM", f32);
 
 auto_from_str!("NUM", f64);
 
@@ -555,6 +555,7 @@ pub enum Source {
 pub fn vark_from_iter<T: AargvarkTrait, C: FromIterator<T>>(state: &mut VarkState) -> R<C> {
     let mut out = vec![];
     let mut rewind_to = state.position();
+    let mut rewind_errors_to = state.errors.len();
     loop {
         if state.provide_completions() && !out.is_empty() && state.peek() == PeekR::None {
             // Short circuit before overwriting previous state if at EOF - all types must
@@ -565,10 +566,13 @@ pub fn vark_from_iter<T: AargvarkTrait, C: FromIterator<T>>(state: &mut VarkStat
             R::Ok(v) => {
                 out.push(v);
                 rewind_to = state.position();
+                rewind_errors_to = state.errors.len();
             },
             R::Help(b) => return R::Help(b),
             R::Err => {
+                // The failed element was speculative; its errors aren't the user's problem
                 state.rewind(rewind_to);
+                state.errors.truncate(rewind_errors_to);
                 return state.r_ok(C::from_iter(out.into_iter()), None);
             },
         };

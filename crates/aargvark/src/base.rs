@@ -172,6 +172,10 @@ impl VarkState {
         return R::Ok(v);
     }
 
+    pub fn set_completer(&mut self, completer: AargvarkCompleter) {
+        self.last_completer = Some(completer);
+    }
+
     /// Reset the agument pointer to an earlier argument (i.e. after consuming N
     /// arguments but finding the required final argument missing).
     pub fn rewind(&mut self, i: usize) {

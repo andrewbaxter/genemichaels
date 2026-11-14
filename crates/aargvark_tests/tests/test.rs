@@ -336,3 +336,120 @@ fn t_vec() {
     };
     assert_eq!(v, svec!["a", "b"]);
 }
+
+#[test]
+fn t_help_same_type_twice() {
+    #[derive(Aargvark)]
+    struct Sub {
+        #[allow(dead_code)]
+        x: String,
+    }
+
+    #[derive(Aargvark)]
+    #[allow(dead_code)]
+    struct Twice {
+        a: Sub,
+        b: Sub,
+    }
+
+    let VarkRet::Help(h) = vark_explicit::<Twice>(Some("prog".into()), svec!["-h"]).unwrap() else {
+        panic!();
+    };
+    let text = console::strip_ansi_codes(&h.render()).to_string();
+    assert!(text.contains("A: SUB "), "{}", text);
+    assert!(text.contains("\nSUB: X"), "{}", text);
+    assert!(!text.contains("(2)"), "{}", text);
+}
+
+#[test]
+fn t_vec_rewind_drops_speculative_errors() {
+    #[derive(Aargvark)]
+    #[allow(dead_code)]
+    struct Spec {
+        items: Vec<aargvark::traits_impls::NotFlag>,
+        rest: Option<u32>,
+    }
+
+    let Err(e) = vark_explicit::<Spec>(Some("prog".into()), svec!["a", "--rest", "notanumber"]) else {
+        panic!();
+    };
+    assert_eq!(e.detail.len(), 1, "{}", e);
+    assert!(e.detail[0].error.contains("invalid digit"), "{}", e);
+}
+
+#[test]
+fn t_tuple_placeholders() {
+    #[derive(Aargvark)]
+    #[allow(dead_code)]
+    struct Big(
+        u8,
+        u8,
+        u8,
+        u8,
+        u8,
+        u8,
+        u8,
+        u8,
+        u8,
+        u8,
+        u8,
+        u8,
+        u8,
+        u8,
+        u8,
+        u8,
+        u8,
+        u8,
+        u8,
+        u8,
+        u8,
+        u8,
+        u8,
+        u8,
+        u8,
+        u8,
+        u8,
+        u8,
+    );
+
+    #[derive(Aargvark)]
+    #[allow(dead_code)]
+    struct Outer {
+        big: Big,
+    }
+
+    let VarkRet::Help(h) = vark_explicit::<Outer>(Some("prog".into()), svec!["-h"]).unwrap() else {
+        panic!();
+    };
+    let text = console::strip_ansi_codes(&h.render()).to_string();
+    assert!(text.contains(" Z:"), "{}", text);
+    assert!(text.contains(" AA:"), "{}", text);
+    assert!(text.contains(" AB:"), "{}", text);
+    assert!(!text.contains("["), "{}", text);
+}
+
+#[test]
+fn t_autocomplete_partial_tag_then_missing_field() {
+    #[allow(dead_code)]
+    #[derive(Aargvark)]
+    struct Sub {
+        path: String,
+        json: Option<()>,
+    }
+
+    #[allow(dead_code)]
+    #[derive(Aargvark)]
+    enum Cmd {
+        Lock,
+        Read(Sub),
+        ReadRevisions(Sub),
+    }
+
+    let v = vark_complete::<Cmd>(aargvark::CompleteCursorPosition::Partial, None, svec!["read"]);
+    assert_eq!(v, vec![vec!["read".to_string()], vec!["read-revisions".to_string()]]);
+    let v = vark_complete::<Cmd>(aargvark::CompleteCursorPosition::Partial, None, svec!["lock"]);
+    assert_eq!(v, vec![vec!["lock".to_string()]]);
+
+    let v = vark_complete::<Cmd>(aargvark::CompleteCursorPosition::Empty, None, svec!["lock"]);
+    assert_eq!(v, Vec::<Vec<String>>::new());
+}

@@ -159,15 +159,20 @@ impl HelpState {
         description: impl ToString,
         content: HelpProductionType,
     ) -> HelpProductionKey {
+        let key = HelpProductionKey {
+            type_id: type_id,
+            variant: type_id_variant,
+        };
+        if self.productions.contains_key(&key) {
+            // Same type referenced again; keep the first registration so the id and section
+            // stay stable.
+            return key;
+        }
         let mut id = id.to_string();
         let count = *self.name_counter.entry(id.clone()).and_modify(|x| *x += 1).or_insert(1);
         if count > 1 {
             id = format!("{} ({})", id, count);
         }
-        let key = HelpProductionKey {
-            type_id: type_id,
-            variant: type_id_variant,
-        };
         self.productions.insert(key, Rc::new(HelpProduction {
             id: id,
             description: description.to_string(),

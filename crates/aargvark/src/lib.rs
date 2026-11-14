@@ -50,7 +50,9 @@ pub fn vark<T: AargvarkTrait>() -> T {
         };
 
         // Skip first argument, in bash the line comes with the invoked program name
-        args.remove(0);
+        if !args.is_empty() {
+            args.remove(0);
+        }
         let res = vark_complete::<T>(cursor, command, args);
         println!(
             "{}",
@@ -98,7 +100,10 @@ pub fn vark_complete<
     }
     let mut state = VarkState::new(true, command, args);
     T::vark(&mut state);
-    return (state.last_completer.take().unwrap())();
+    match state.last_completer.take() {
+        Some(completer) => return completer(),
+        None => return vec![],
+    }
 }
 
 /// Parse the explicitly passed in arguments - don't read application globals. The

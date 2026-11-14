@@ -124,6 +124,9 @@ fn gen_impl(ast: syn::DeriveInput) -> Result<TokenStream, syn::Error> {
                 vark_cases.push(quote!{
                     #name_str => {
                         state.consume();
+                        if state.provide_completions() && state.peek() == a:: PeekR:: None {
+                            state.set_completer(build_completer(#name_str));
+                        }
                         #vark
                     }
                 });
@@ -165,7 +168,7 @@ fn gen_impl(ast: syn::DeriveInput) -> Result<TokenStream, syn::Error> {
                         },
                         a:: PeekR:: Help => return a:: R:: Help(Box:: new(move | state | {
                             let mut variants = vec![];
-                            #(#help_variants) * 
+                            #(#help_variants) *
                             //. .
                             return a:: HelpPartialProduction {
                                 description: #help_docstr.to_string(),
@@ -175,7 +178,7 @@ fn gen_impl(ast: syn::DeriveInput) -> Result<TokenStream, syn::Error> {
                         a:: PeekR:: Ok(s) => s,
                     };
                     match tag {
-                        #(#vark_cases) * 
+                        #(#vark_cases) *
                         //. .
                         _ => {
                             state.r_err(
@@ -192,7 +195,7 @@ fn gen_impl(ast: syn::DeriveInput) -> Result<TokenStream, syn::Error> {
                     variants
                 ) = state.add_enum(std::any::TypeId::of::<Self>(), 0, #help_placeholder, #help_docstr);
                 let mut variants = variants.as_ref().borrow_mut();
-                #(#help_variants) * 
+                #(#help_variants) *
                 //. .
                 return a:: HelpPattern(vec![a::HelpPatternElement::Reference(key)]);
             };
@@ -427,7 +430,7 @@ fn gen_impl_struct(
                             s: String
                         ) -> a:: R < bool > {
                             match s.as_str() {
-                                #(#vark_parse_flag_cases) * 
+                                #(#vark_parse_flag_cases) *
                                 //. .
                                 _ => return a:: R:: Ok(false),
                             };
@@ -439,11 +442,11 @@ fn gen_impl_struct(
                         ) -> a:: HelpPartialContent {
                             let mut help_fields = vec![];
                             let mut help_flag_fields = vec![];
-                            #(#partial_help_fields) * 
+                            #(#partial_help_fields) *
                             //. .
                             return a:: HelpPartialContent:: struct_(help_fields, help_flag_fields);
                         }
-                        #(#vark_parse_positional) * 
+                        #(#vark_parse_positional) *
                         // Parse any remaining optional args
                         let flag_search_res = loop {
                             match state.peek() {
@@ -501,7 +504,7 @@ fn gen_impl_struct(
                             #help_docstr
                         );
                         let mut struct_ = struct_.as_ref().borrow_mut();
-                        #(#help_fields) * 
+                        #(#help_fields) *
                         //. .
                         a:: HelpPattern(vec![a::HelpPatternElement::Reference(key)])
                     }
@@ -587,11 +590,11 @@ fn gen_impl_unnamed(
             let mut placeholder = vec![];
             let mut placeholder_i = i;
             loop {
-                placeholder.push((('A' as u8) + (placeholder_i % 27) as u8) as char);
-                if placeholder_i < 27 {
+                placeholder.push((('A' as u8) + (placeholder_i % 26) as u8) as char);
+                if placeholder_i < 26 {
                     break;
                 }
-                placeholder_i = placeholder_i / 27;
+                placeholder_i = placeholder_i / 26 - 1;
             }
             placeholder.reverse();
             String::from_iter(placeholder)
@@ -620,7 +623,7 @@ fn gen_impl_unnamed(
     return GenRec {
         vark: quote!{
             loop {
-                #(#parse_positional) * 
+                #(#parse_positional) *
                 //. .
                 break state.r_ok(#ident(#(#copy_fields), *), None);
             }
@@ -644,7 +647,7 @@ fn gen_impl_unnamed(
                         #help_docstr
                     );
                     let mut struct_ = struct_.as_ref().borrow_mut();
-                    #(#help_fields) * 
+                    #(#help_fields) *
                     //. .
                     a:: HelpPattern(vec![a::HelpPatternElement::Reference(key)])
                 }

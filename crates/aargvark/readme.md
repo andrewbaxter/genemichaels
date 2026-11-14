@@ -152,7 +152,7 @@ Sequence elements are space separated (not a single argument with commas).
 
 The way sequence parsing works is it attempts to parse as many elements as possible. When parsing one element fails, it rewinds to after it parsed the last successful element and proceeds from the next field after the sequence.
 
-If you have something like `Vec<String>` it will consume all arguments to the end of the command line. If this is not intentional, to avoid this you can use something like `Vec<NonFlag>` (`NonFlag` only accepts strings that don't start with `-`) or specify some other type that is unambiguous, or move the `Vec` argument to the end of your command line.
+If you have something like `Vec<String>` it will consume all arguments to the end of the command line. If this is not intentional, to avoid this you can use something like `Vec<NotFlag>` (`NotFlag` only accepts strings that don't start with `-`) or specify some other type that is unambiguous, or move the `Vec` argument to the end of your command line.
 
 ## Force using flags, replace flags, and add additional flags
 

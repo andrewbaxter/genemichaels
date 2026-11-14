@@ -119,7 +119,7 @@ impl FormatPool {
                 let processed = process_file_contents(log, &config, &source).context("Error doing formatting")?;
                 if source != processed {
                     log.log_with(loga::INFO, "Writing newly formatted file", ea!());
-                    fs::write(&file, processed.as_bytes()).context("Error writing formatted code back")?;
+                    write_atomic(&file, processed.as_bytes()).context("Error writing formatted code back")?;
                 }
                 return Ok(());
             }().stack_context(log, "Error formatting file");
@@ -197,7 +197,13 @@ fn main() {
             let cwd = current_dir().context("Error determining current directory")?;
             let mut pool = FormatPool::new(log, args.thread_count, config);
             for entry in walkdir::WalkDir::new(&cwd).into_iter().filter_entry(|e| {
-                e.file_name() != ".git"
+                if e.file_name() == ".git" {
+                    return false;
+                }
+                if e.file_name() == "target" && e.path().join("CACHEDIR.TAG").exists() {
+                    return false;
+                }
+                return true;
             }) {
                 match entry {
                     Ok(entry) => {
@@ -459,6 +465,27 @@ fn process_file_contents(log: &Log, config: &FormatConfig, source: &str) -> Resu
         },
     };
     Ok(res.rendered)
+}
+
+/// Write to a sibling temp file then rename over the original so an interrupted
+/// run can't leave a truncated source file.
+fn write_atomic(path: &Path, data: &[u8]) -> Result<(), loga::Error> {
+    let dir = path.parent().unwrap_or(Path::new("."));
+    let mut tmp_name = path.file_name().map(|n| n.to_os_string()).unwrap_or_default();
+    tmp_name.push(".genemichaels-tmp");
+    let tmp = dir.join(tmp_name);
+    let res = || -> Result<(), loga::Error> {
+        fs::write(&tmp, data).context("Error writing temp file")?;
+        if let Ok(meta) = fs::metadata(path) {
+            fs::set_permissions(&tmp, meta.permissions()).context("Error copying permissions to temp file")?;
+        }
+        fs::rename(&tmp, path).context("Error replacing original with formatted file")?;
+        return Ok(());
+    }();
+    if res.is_err() {
+        let _ = fs::remove_file(&tmp);
+    }
+    return res;
 }
 
 fn skip(src: &str) -> bool {
