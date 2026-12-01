@@ -1,0 +1,31 @@
+#!/bin/sh
+# Pre-commit checks mirroring .github/workflows/rust.yml: formatting,
+# clippy, tests, and (if installed) cargo audit.
+set -e
+
+echo "pre-commit: checking formatting..."
+unformatted=""
+for f in $(git ls-files '*.rs'); do
+    if ! cargo run -q -p genemichaels -- --stdin <"$f" 2>/dev/null | cmp -s - "$f"; then
+        unformatted="$unformatted$f\n"
+    fi
+done
+if [ -n "$unformatted" ]; then
+    echo "These files are not formatted with genemichaels:"
+    printf "$unformatted"
+    echo "Run: cargo run -p genemichaels"
+    exit 1
+fi
+
+echo "pre-commit: running clippy..."
+cargo clippy --all-features
+
+echo "pre-commit: running tests..."
+cargo test
+
+if command -v cargo-audit >/dev/null 2>&1; then
+    echo "pre-commit: running cargo audit..."
+    cargo audit
+else
+    echo "pre-commit: skipping audit (cargo-audit not installed)"
+fi

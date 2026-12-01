@@ -60,6 +60,7 @@ impl Formattable for &Pat {
             Pat::Wild(x) => !x.attrs.is_empty(),
             Pat::Const(x) => !x.attrs.is_empty(),
             Pat::Paren(x) => !x.attrs.is_empty(),
+            Pat::Guard(x) => !x.attrs.is_empty(),
             _ => unreachable!(),
         }
     }
@@ -386,6 +387,15 @@ impl Formattable for &Pat {
                     append_whitespace(out, base_indent, &mut sg, e.paren_token.span.close().start());
                     sg.seg(out, ")");
                     sg.build(out)
+                },
+            ),
+            Pat::Guard(e) => new_sg_outer_attrs(
+                out,
+                base_indent,
+                &e.attrs,
+                || self.span(),
+                |out: &mut MakeSegsState, base_indent: &Alignment| {
+                    new_sg_binary(out, base_indent, e.pat.as_ref(), e.if_token.span.start(), " if", e.guard.as_ref())
                 },
             ),
             _ => unreachable!(),
