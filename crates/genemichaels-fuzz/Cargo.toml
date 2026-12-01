@@ -1,13 +1,13 @@
 [package]
 name = "genemichaels-fuzz"
 description = "Finds formatter bugs by checking invariants over a corpus of Rust code"
-version = "0.2.0"
+version = "0.2.1"
 edition.workspace = true
 license.workspace = true
 publish = false
 
 [dependencies]
-aargvark = { version = "=0.15.0", path = "../aargvark" }
+aargvark = { version = "=0.15.1", path = "../aargvark" }
 genemichaels-lib = { path = "../genemichaels-lib" }
 proc-macro2 = { version = "1", features = ["span-locations"] }
 syn = { workspace = true }
