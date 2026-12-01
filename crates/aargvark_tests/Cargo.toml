@@ -7,4 +7,4 @@ edition.workspace = true
 aargvark = { path = "../aargvark" }
 
 [dev-dependencies]
-console = "0.15"
+console = "0.16"

@@ -467,6 +467,10 @@ fn process_file_contents(log: &Log, config: &FormatConfig, source: &str) -> Resu
     Ok(res.rendered)
 }
 
+fn skip(src: &str) -> bool {
+    src.lines().take(5).any(|l| l.contains("`nogenemichaels`"))
+}
+
 /// Write to a sibling temp file then rename over the original so an interrupted
 /// run can't leave a truncated source file.
 fn write_atomic(path: &Path, data: &[u8]) -> Result<(), loga::Error> {
@@ -486,8 +490,4 @@ fn write_atomic(path: &Path, data: &[u8]) -> Result<(), loga::Error> {
         let _ = fs::remove_file(&tmp);
     }
     return res;
-}
-
-fn skip(src: &str) -> bool {
-    src.lines().take(5).any(|l| l.contains("`nogenemichaels`"))
 }

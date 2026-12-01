@@ -58,9 +58,9 @@ pub fn extract_whitespaces(
         block_whitespaces: BTreeMap<HashLineColumn, Vec<Whitespace>>,
         keep_max_blank_lines: usize,
         last_offset: usize,
+        last_offset_lookup: std::cell::Cell<(usize, usize, usize)>,
         // starting offset of each line
         line_lookup: Vec<usize>,
-        last_offset_lookup: std::cell::Cell<(usize, usize, usize)>,
         // records the beginning of the last line extracted - this is the destination for
         // transposed comments
         line_start: Option<LineColumn>,
@@ -474,10 +474,6 @@ pub fn extract_whitespaces(
     Ok((state.whitespaces, state.block_whitespaces, tokens))
 }
 
-fn join_label(label: &str) -> String {
-    return label.split_whitespace().collect::<Vec<_>>().join(" ");
-}
-
 pub fn format_md(
     true_out: &mut String,
     config: &FormatConfig,
@@ -554,6 +550,10 @@ impl PartialOrd for HashLineColumn {
     fn partial_cmp(&self, other: &Self) -> Option<std::cmp::Ordering> {
         return Some(self.0.cmp(&other.0));
     }
+}
+
+fn join_label(label: &str) -> String {
+    return label.split_whitespace().collect::<Vec<_>>().join(" ");
 }
 
 struct LineState(Rc<RefCell<LineState_>>);

@@ -12,14 +12,14 @@ use {
         new_sg,
         new_sg_lit,
         sg_general::{
+            append_attr,
             append_binary,
             append_bracketed_statement_list,
-            index_text,
             append_macro_body,
-            append_attr,
             append_whitespace,
             build_rev_pair,
             has_comments,
+            index_text,
             new_sg_binary,
             new_sg_block,
             new_sg_macro,
@@ -473,14 +473,6 @@ impl Formattable for &Expr {
                             sg.seg(out, "const");
                             need_space = true;
                         }
-                        if let Some(x) = &e.movability {
-                            if need_space {
-                                sg.seg(out, " ");
-                            }
-                            append_whitespace(out, base_indent, &mut sg, x.span.start());
-                            sg.seg(out, "static");
-                            need_space = true;
-                        }
                         if let Some(x) = &e.asyncness {
                             if need_space {
                                 sg.seg(out, " ");
@@ -504,10 +496,10 @@ impl Formattable for &Expr {
                             out,
                             base_indent,
                             &mut sg,
-                            e.or1_token.span.start(),
+                            e.inputs_begin.span.start(),
                             "|",
                             &e.inputs,
-                            e.or2_token.span.start(),
+                            e.inputs_end.span.start(),
                             "|",
                         );
                         sg.build(out)
@@ -943,14 +935,14 @@ impl Formattable for &Expr {
                         }, |out: &mut MakeSegsState, base_indent: &Alignment| {
                             let mut sg = new_sg(out);
                             sg.child({
-                                if let Some(guard) = &arm.guard {
+                                if let syn::Pat::Guard(guard) = &arm.pat {
                                     new_sg_binary(
                                         out,
                                         base_indent,
-                                        &arm.pat,
-                                        guard.0.span.start(),
+                                        guard.pat.as_ref(),
+                                        guard.if_token.span.start(),
                                         " if",
-                                        guard.1.as_ref(),
+                                        guard.guard.as_ref(),
                                     )
                                 } else {
                                     arm.pat.make_segs(out, base_indent)

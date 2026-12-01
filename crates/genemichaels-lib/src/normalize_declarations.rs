@@ -39,42 +39,6 @@ const AUTO_CATEGORY_ORDER: &[DeclarationNormalizationCategory] =
     ];
 const WRAPPER_TYPES: &[&str] = &["Arc", "Box", "Rc"];
 
-fn sort_text(tokens: impl ToTokens) -> String {
-    fn flatten(ts: proc_macro2::TokenStream, out: &mut Vec<String>) {
-        let tokens = ts.into_iter().collect::<Vec<_>>();
-        for (i, t) in tokens.iter().enumerate() {
-            match t {
-                proc_macro2::TokenTree::Group(g) => {
-                    let (open, close) = match g.delimiter() {
-                        proc_macro2::Delimiter::Parenthesis => ("(", ")"),
-                        proc_macro2::Delimiter::Brace => ("{", "}"),
-                        proc_macro2::Delimiter::Bracket => ("[", "]"),
-                        proc_macro2::Delimiter::None => ("", ""),
-                    };
-                    out.push(open.to_string());
-                    flatten(g.stream(), out);
-                    out.push(close.to_string());
-                },
-                proc_macro2::TokenTree::Ident(i) if i == "dyn" => { },
-                proc_macro2::TokenTree::Punct(p) if
-                    p.as_char() == ',' &&
-                        tokens
-                            .get(i + 1)
-                            .is_none_or(
-                                |n| matches!(n, proc_macro2:: TokenTree:: Punct(n) if n.as_char() == '>'),
-                            ) => {
-
-                },
-                t => out.push(t.to_string()),
-            }
-        }
-    }
-
-    let mut out = vec![];
-    flatten(tokens.to_token_stream(), &mut out);
-    return out.join(" ").to_lowercase();
-}
-
 fn category_rank(
     category: &DeclarationNormalizationCategory,
     ranks: &BTreeMap<DeclarationNormalizationCategory, usize>,
@@ -101,7 +65,7 @@ fn classify_impls(
             let base_type = extract_base_type_name(&impl_item.self_ty);
             if local_type_names.contains(&base_type) {
                 type_impls.entry(base_type).or_default().push(item);
-            } else if let Some((_, trait_path, _)) = &impl_item.trait_ {
+            } else if let Some((trait_path, _)) = &impl_item.trait_ {
                 let trait_name =
                     trait_path.segments.last().map(|s| s.ident.to_string().to_lowercase()).unwrap_or_default();
                 if local_trait_names.contains(&trait_name) {
@@ -576,7 +540,7 @@ fn item_sort_name(item: &Item) -> String {
         Item::Type(t) => t.ident.to_string().to_lowercase(),
         Item::Impl(i) => {
             let type_name = sort_text(&i.self_ty);
-            if let Some((_, path, _)) = &i.trait_ {
+            if let Some((path, _)) = &i.trait_ {
                 format!("{} {}", type_name, sort_text(path))
             } else {
                 type_name
@@ -627,6 +591,41 @@ fn resolve_category_order(config: &FormatConfig) -> BTreeMap<DeclarationNormaliz
         }
     }
     ranks
+}
+
+fn sort_text(tokens: impl ToTokens) -> String {
+    fn flatten(ts: proc_macro2::TokenStream, out: &mut Vec<String>) {
+        let tokens = ts.into_iter().collect::<Vec<_>>();
+        for (i, t) in tokens.iter().enumerate() {
+            match t {
+                proc_macro2::TokenTree::Group(g) => {
+                    let (open, close) = match g.delimiter() {
+                        proc_macro2::Delimiter::Parenthesis => ("(", ")"),
+                        proc_macro2::Delimiter::Brace => ("{", "}"),
+                        proc_macro2::Delimiter::Bracket => ("[", "]"),
+                        proc_macro2::Delimiter::None => ("", ""),
+                    };
+                    out.push(open.to_string());
+                    flatten(g.stream(), out);
+                    out.push(close.to_string());
+                },
+                proc_macro2::TokenTree::Ident(i) if i == "dyn" => { },
+                proc_macro2::TokenTree::Punct(p) if
+                    p.as_char() == ',' &&
+                        tokens
+                            .get(i + 1)
+                            .is_none_or(
+                                |n| matches!(n, proc_macro2:: TokenTree:: Punct(n) if n.as_char() == '>'),
+                            ) => {
+                },
+                t => out.push(t.to_string()),
+            }
+        }
+    }
+
+    let mut out = vec![];
+    flatten(tokens.to_token_stream(), &mut out);
+    return out.join(" ").to_lowercase();
 }
 
 fn sub_item_category_rank(cat: &SubItemCategory) -> usize {

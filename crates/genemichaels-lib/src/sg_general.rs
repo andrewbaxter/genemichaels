@@ -147,42 +147,6 @@ pub(crate) fn append_bracketed_statement_list(
     sg.seg(out, "}");
 }
 
-fn macro_parse_lossless(parsed: &impl ToTokens, original: &TokenStream) -> bool {
-    fn flatten(ts: TokenStream, out: &mut Vec<String>) {
-        for t in ts {
-            match t {
-                TokenTree::Group(g) => {
-                    out.push(format!("{:?}", g.delimiter()));
-                    flatten(g.stream(), out);
-                    out.push("end".to_string());
-                },
-                TokenTree::Punct(p) => out.push(p.as_char().to_string()),
-                t => {
-                    let t = t.to_string();
-                    if out.last().is_some_and(|l| l == ".") {
-                        if let Some((a, b)) = t.split_once('.') {
-                            if !a.is_empty() && !b.is_empty() && a.chars().all(|c| c.is_ascii_digit()) &&
-                                b.chars().all(|c| c.is_ascii_digit()) {
-                                out.push(a.to_string());
-                                out.push(".".to_string());
-                                out.push(b.to_string());
-                                continue;
-                            }
-                        }
-                    }
-                    out.push(t);
-                },
-            }
-        }
-    }
-
-    let mut parsed_tokens = vec![];
-    flatten(parsed.to_token_stream(), &mut parsed_tokens);
-    let mut original_tokens = vec![];
-    flatten(original.clone(), &mut original_tokens);
-    return parsed_tokens == original_tokens;
-}
-
 pub(crate) fn append_macro_body(
     out: &mut MakeSegsState,
     base_indent: &Alignment,
@@ -657,15 +621,6 @@ pub(crate) fn has_comments(out: &mut MakeSegsState, t: impl ToTokens) -> bool {
         .unwrap_or(false)
 }
 
-pub(crate) fn index_text(index: &syn::Index) -> String {
-    if let Some(text) = index.span.source_text() {
-        if !text.is_empty() && text.chars().all(|c| c.is_ascii_alphanumeric() || c == '_') {
-            return text;
-        }
-    }
-    return index.index.to_string();
-}
-
 pub(crate) fn has_directive_comment(
     whitespaces: &std::collections::BTreeMap<HashLineColumn, (usize, Vec<Whitespace>)>,
     loc: LineColumn,
@@ -687,6 +642,15 @@ pub(crate) fn has_genem_skip_comment(out: &MakeSegsState, loc: LineColumn) -> bo
     has_directive_comment(&out.whitespaces, loc, "genemichaels-skip")
 }
 
+pub(crate) fn index_text(index: &syn::Index) -> String {
+    if let Some(text) = index.span.source_text() {
+        if !text.is_empty() && text.chars().all(|c| c.is_ascii_alphanumeric() || c == '_') {
+            return text;
+        }
+    }
+    return index.index.to_string();
+}
+
 fn is_normal_rust_macro(mac: &Macro) -> bool {
     mac.path.leading_colon.is_none() && mac.path.segments.len() == 1 &&
         mac
@@ -694,6 +658,42 @@ fn is_normal_rust_macro(mac: &Macro) -> bool {
             .segments
             .first()
             .is_some_and(|s| s.ident == "vec" && matches!(s.arguments, syn::PathArguments::None))
+}
+
+fn macro_parse_lossless(parsed: &impl ToTokens, original: &TokenStream) -> bool {
+    fn flatten(ts: TokenStream, out: &mut Vec<String>) {
+        for t in ts {
+            match t {
+                TokenTree::Group(g) => {
+                    out.push(format!("{:?}", g.delimiter()));
+                    flatten(g.stream(), out);
+                    out.push("end".to_string());
+                },
+                TokenTree::Punct(p) => out.push(p.as_char().to_string()),
+                t => {
+                    let t = t.to_string();
+                    if out.last().is_some_and(|l| l == ".") {
+                        if let Some((a, b)) = t.split_once('.') {
+                            if !a.is_empty() && !b.is_empty() && a.chars().all(|c| c.is_ascii_digit()) &&
+                                b.chars().all(|c| c.is_ascii_digit()) {
+                                out.push(a.to_string());
+                                out.push(".".to_string());
+                                out.push(b.to_string());
+                                continue;
+                            }
+                        }
+                    }
+                    out.push(t);
+                },
+            }
+        }
+    }
+
+    let mut parsed_tokens = vec![];
+    flatten(parsed.to_token_stream(), &mut parsed_tokens);
+    let mut original_tokens = vec![];
+    flatten(original.clone(), &mut original_tokens);
+    return parsed_tokens == original_tokens;
 }
 
 pub(crate) fn new_sg_binary(

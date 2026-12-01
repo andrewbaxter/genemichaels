@@ -61,7 +61,6 @@ pub trait Formattable {
         _config: &FormatConfig,
         _whitespaces: &mut BTreeMap<HashLineColumn, (usize, Vec<Whitespace>)>,
     ) {
-
     }
 
     fn normalize_imports(
@@ -69,7 +68,6 @@ pub trait Formattable {
         _config: &FormatConfig,
         _whitespaces: &mut BTreeMap<HashLineColumn, (usize, Vec<Whitespace>)>,
     ) {
-
     }
 }
 
@@ -1029,6 +1027,8 @@ struct Lines {
 pub struct MakeSegsState {
     block_whitespaces: BTreeMap<HashLineColumn, Vec<Whitespace>>,
     config: FormatConfig,
+    element_spans: Vec<(LineColumn, LineColumn)>,
+    has_genem_skip_comments: bool,
     // MakeSegsState should be cloned at each call level with flags overwritable, but
     // it's a huge amount of work and only applies to this field for now. So instead
     // manage externally (for now).
@@ -1037,10 +1037,8 @@ pub struct MakeSegsState {
     nodes: Vec<SplitGroup>,
     segs: Vec<Segment>,
     pub(crate) warnings: Vec<Error>,
-    whitespaces: BTreeMap<HashLineColumn, (usize, Vec<Whitespace>)>,
     whitespace_anchors: BTreeSet<HashLineColumn>,
-    has_genem_skip_comments: bool,
-    element_spans: Vec<(LineColumn, LineColumn)>,
+    whitespaces: BTreeMap<HashLineColumn, (usize, Vec<Whitespace>)>,
 }
 
 impl MakeSegsState {

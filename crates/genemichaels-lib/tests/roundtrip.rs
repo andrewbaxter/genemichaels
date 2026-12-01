@@ -10,16 +10,6 @@ use {
     std::collections::BTreeMap,
 };
 
-fn rt_keep(text: &str) {
-    let res = format_str(text, &FormatConfig {
-        max_width: 120,
-        keep_max_blank_lines: 1,
-        ..Default::default()
-    }).unwrap();
-    assert!(res.lost_comments.is_empty(), "Comments remain: {:?}", res.lost_comments);
-    pretty_assertions::assert_str_eq!(text, res.rendered);
-}
-
 fn rt(text: &str) {
     let res = format_str(text, &FormatConfig {
         max_width: 120,
@@ -28,6 +18,52 @@ fn rt(text: &str) {
     }).unwrap();
     assert!(res.lost_comments.is_empty(), "Comments remain: {:?}", res.lost_comments);
     pretty_assertions::assert_str_eq!(text, res.rendered);
+}
+
+#[test]
+fn rt_anonymous_param1() {
+    rt(r#"trait T {
+    fn f(Box<u8>);
+}
+"#);
+}
+
+#[test]
+fn rt_assoc_constraint_generics1() {
+    rt(r#"fn f<T: Trait<Gat<'a>: Bound>>() { }
+"#);
+}
+
+#[test]
+fn rt_closure_binder_const1() {
+    rt(r#"fn main() {
+    for<'a> async move || -> () { };
+    const || { };
+}
+"#);
+}
+
+#[test]
+fn rt_comment_before_comma1() {
+    let res = format_str(r#"fn main() {
+    f(a /* c */, b);
+    let [x /* e */, y] = z;
+}
+"#, &FormatConfig::default()).unwrap();
+    pretty_assertions::assert_str_eq!(r#"fn main() {
+    f(
+        a,
+        // c
+        b,
+    );
+    let [
+        x,
+        // e
+        y,
+    ] = z;
+}
+"#, res.rendered);
+    rt(&res.rendered);
 }
 
 #[test]
@@ -60,6 +96,16 @@ fn rt_comment_before_semi1() {
 }
 
 #[test]
+fn rt_comment_before_trailing_comma1() {
+    let res = format_str(r#"fn main() {
+    S { a: 1, b: 2 /* c */, };
+}
+"#, &FormatConfig::default()).unwrap();
+    rt(&res.rendered);
+    assert!(res.rendered.contains("// c"));
+}
+
+#[test]
 fn rt_comment_x() {
     // https://github.com/andrewbaxter/genemichaels/issues/89
     rt(r#"fn get_valid_selection(get_actual_edit_transaction: impl Fn(
@@ -74,24 +120,25 @@ fn rt_comment_x() {
 }
 
 #[test]
-fn rt_comments_blank_keep1() {
-    rt_keep(r#"
-fn main() { }
-"#);
+fn rt_comments_around_inner_doc_merged1() {
+    let res = format_str(r#"// a
+//! Docs
+// b
+#[x]
+fn f() { }
+"#, &FormatConfig::default()).unwrap();
+    assert!(res.lost_comments.is_empty());
+    pretty_assertions::assert_str_eq!(r#"//! Docs
+// a b
+#[x]
+fn f() { }
+"#, res.rendered);
+    rt(&res.rendered);
 }
 
 #[test]
-fn rt_comments_blank_keep_sof_max1() {
-    let res = format_str(r#"
-
-
-fn main() { }
-"#, &FormatConfig {
-        max_width: 120,
-        keep_max_blank_lines: 1,
-        ..Default::default()
-    }).unwrap();
-    assert_eq!(res.rendered, r#"
+fn rt_comments_blank_keep1() {
+    rt_keep(r#"
 fn main() { }
 "#);
 }
@@ -111,6 +158,22 @@ fn main() {
 }
 
 fn b() { }
+"#);
+}
+
+#[test]
+fn rt_comments_blank_keep_sof_max1() {
+    let res = format_str(r#"
+
+
+fn main() { }
+"#, &FormatConfig {
+        max_width: 120,
+        keep_max_blank_lines: 1,
+        ..Default::default()
+    }).unwrap();
+    assert_eq!(res.rendered, r#"
+fn main() { }
 "#);
 }
 
@@ -267,11 +330,35 @@ fn rt_comments_verbatim1() {
 }
 
 #[test]
+fn rt_const_impl1() {
+    rt(r#"const impl Foo for i32 {
+    type Assoc<T> = C<>
+    where
+        T: ;
+}
+"#);
+}
+
+#[test]
 fn rt_const_ref() {
     rt(r#"fn main() {
     (*&raw const X).x(text);
 }
 "#);
+}
+
+#[test]
+fn rt_doc_comment_after_brace_stays_with_item1() {
+    let res = format_str(r#"fn a() {
+}/// Docs for b
+fn b() { }
+"#, &FormatConfig::default()).unwrap();
+    assert!(res.lost_comments.is_empty());
+    pretty_assertions::assert_str_eq!(r#"fn a() { }
+
+/// Docs for b
+fn b() { }
+"#, res.rendered);
 }
 
 #[test]
@@ -284,6 +371,24 @@ fn rt_dontskip_modattrs() {
 )]
 
 fn main() { }
+"#);
+}
+
+#[test]
+fn rt_dyn_comment1() {
+    let res = format_str(r#"fn f(x: Box</* c */ dyn A + 'static>) {}
+"#, &FormatConfig::default()).unwrap();
+    assert!(res.lost_comments.is_empty());
+    rt(&res.rendered);
+}
+
+#[test]
+fn rt_empty_comment1() {
+    rt(r#"//
+fn x() {
+    //
+    a;
+}
 "#);
 }
 
@@ -307,6 +412,26 @@ fn rt_extern_c_static1() {
 fn rt_extern_c_type1() {
     rt(r#"fn main() {
     let language_fn: Symbol<unsafe extern "C" fn() -> Language> = x;
+}
+"#);
+}
+
+#[test]
+fn rt_extern_item_safety1() {
+    rt(r#"unsafe extern "C" {
+    unsafe static TEST1: i32;
+    safe static TEST2: i32;
+    safe fn f();
+}
+"#);
+}
+
+#[test]
+fn rt_extern_type_generics1() {
+    rt(r#"extern "C" {
+    type A<T>
+    where
+        T: 'static;
 }
 "#);
 }
@@ -352,10 +477,34 @@ fn rt_field2() {
 }
 
 #[test]
+fn rt_float_dot_method1() {
+    rt(r#"fn main() {
+    _ = 0. .to_string();
+    _ = .. ..;
+}
+"#);
+}
+
+#[test]
 fn rt_fn1() {
     rt(r#"fn main<T>()
 where
     T: Fn() { }
+"#);
+}
+
+#[test]
+fn rt_fn_pointer_arg_comments1() {
+    rt(r#"type F = fn(
+    *const DisplayInfo,
+    // c
+    *mut *mut ImageOutput,
+) -> Status;
+type G = Option<fn(
+    a: u32,
+    /// doc
+    param4: u32,
+) -> i32>;
 "#);
 }
 
@@ -371,6 +520,18 @@ fn main() {
 #[test]
 fn rt_generic_nested_constraint() {
     rt(r#"trait X: Y<Error: Debug> { }
+"#);
+}
+
+#[test]
+fn rt_if_let_guard_eq_comment1() {
+    rt(r#"fn foo() {
+    match () {
+        () if let Foo {}
+            // a
+            = Foo => { },
+    }
+}
 "#);
 }
 
@@ -463,11 +624,73 @@ m!(
 }
 
 #[test]
+fn rt_int_literal_tuple_index1() {
+    rt(r#"fn main() {
+    0 .0;
+}
+"#);
+}
+
+fn rt_keep(text: &str) {
+    let res = format_str(text, &FormatConfig {
+        max_width: 120,
+        keep_max_blank_lines: 1,
+        ..Default::default()
+    }).unwrap();
+    assert!(res.lost_comments.is_empty(), "Comments remain: {:?}", res.lost_comments);
+    pretty_assertions::assert_str_eq!(text, res.rendered);
+}
+
+#[test]
 fn rt_labeled_block() {
     rt(r#"fn main() {
     'label: { }
 }
 "#);
+}
+
+#[test]
+fn rt_lifetime_param_comment1() {
+    rt(r#"fn foo(_: impl for<
+    /// doc
+    'a,
+> FnOnce() -> &'a u32) { }
+"#);
+}
+
+#[test]
+fn rt_lone_inner_attr1() {
+    rt(r#"#![deny]
+"#);
+}
+
+#[test]
+fn rt_long_else_if_chain_fast1() {
+    std::thread::Builder::new().stack_size(256 * 1024 * 1024).spawn(|| {
+        let mut text = String::from("fn f(v: u32) -> u32 {\n    if v == 0 {\n        0\n");
+        for i in 1 .. 2000 {
+            text.push_str(&format!("    }} else if v == {} {{\n        {}\n", i, i));
+        }
+        text.push_str("    } else {\n        0\n    }\n}\n");
+        let start = std::time::Instant::now();
+        rt(&text);
+        assert!(start.elapsed() < std::time::Duration::from_secs(10), "Took {:?}", start.elapsed());
+    }).unwrap().join().unwrap();
+}
+
+#[test]
+fn rt_long_line_array_fast1() {
+    let mut text = String::from("pub const T: [u16; 8000] = [\n");
+    for i in 0 .. 8000 {
+        text.push_str(&format!("    0x{:04x},\n", i));
+    }
+    text.push_str("];\n");
+    let one_line = text.replace(",\n    ", ", ");
+    let start = std::time::Instant::now();
+    let res = format_str(&one_line, &FormatConfig::default()).unwrap();
+    assert!(start.elapsed() < std::time::Duration::from_secs(10), "Took {:?}", start.elapsed());
+    assert!(res.rendered.contains("    0x1f3f,\n"));
+    rt(&res.rendered);
 }
 
 #[test]
@@ -487,6 +710,16 @@ fn rt_macro2() {
 }
 
 #[test]
+fn rt_macro_bang_comment1() {
+    rt(r#"fn main() {
+    m
+    // a
+    !();
+}
+"#);
+}
+
+#[test]
 fn rt_macro_blockcomma() {
     rt(r#"fn main() {
     mac!({
@@ -499,6 +732,89 @@ fn rt_macro_blockcomma() {
 }
 
 #[test]
+fn rt_macro_comment_before_close1() {
+    rt(r#"fn main() {
+    foo!(
+        // c
+    );
+}
+
+#[foo(
+    // c
+)]
+fn x() { }
+"#);
+}
+
+#[test]
+fn rt_macro_doc_comment_turbofish1() {
+    rt(r#"fn main() {
+    println!(size_of
+        /// injected
+        ::<Foo>)
+}
+"#);
+}
+
+#[test]
+fn rt_macro_int_literal_dot1() {
+    rt(r#"fn main() {
+    m!(1 .; 1. .);
+}
+"#);
+}
+
+#[test]
+fn rt_macro_lossy_parse_kept1() {
+    rt(r#"c_enum!{
+    enum thread_state {
+        pub B_THREAD_RUNNING = 1,
+    }
+}
+
+fn f() {
+    assert_eq!(match c {
+        0...3 => 1,
+        _ => 2
+    }, 1);
+}
+"#);
+}
+
+#[test]
+fn rt_macro_nested_receiver_fast1() {
+    std::thread::Builder::new().stack_size(256 * 1024 * 1024).spawn(|| {
+        let mut text = String::from("fn x() {\n    quote!{\n        fn foo(\n");
+        for _ in 0 .. 21 {
+            text.push_str("self: foo<{ fn foo(\n");
+        }
+        for _ in 0 .. 21 {
+            text.push_str(")}>\n");
+        }
+        text.push_str(") {}\n    };\n}\n");
+        let start = std::time::Instant::now();
+        format_str(&text, &FormatConfig::default()).unwrap();
+        assert!(start.elapsed() < std::time::Duration::from_secs(10), "Took {:?}", start.elapsed());
+    }).unwrap().join().unwrap();
+}
+
+#[test]
+fn rt_macro_nested_tuple_field1() {
+    rt(r#"fn f() {
+    assert_eq!(&value.0.0)
+}
+"#);
+}
+
+#[test]
+fn rt_macro_no_dyn_added1() {
+    rt(r#"should_parse!({
+    type A = Box<Foo +>;
+});
+"#);
+}
+
+#[test]
 fn rt_macro_star_equal() {
     rt(r#"x!(a *= b);
 "#);
@@ -507,6 +823,107 @@ fn rt_macro_star_equal() {
 #[test]
 fn rt_macro_star_equal_gt() {
     rt(r#"x!(a * => b);
+"#);
+}
+
+#[test]
+fn rt_macro_trailing_separators_kept1() {
+    rt(r#"fn f() {
+    quote!{
+        fn serialize<S>() -> u8
+        where
+            S: Serializer, { }
+
+        fn g() -> impl Sized + { }
+    };
+}
+"#);
+}
+
+#[test]
+fn rt_markdown_autolinks1() {
+    rt(r#"// * Henry <hdevalence@hdevalence.ca> and <https://x.y/z>
+fn x() { }
+"#);
+}
+
+#[test]
+fn rt_markdown_code_fence_info1() {
+    rt(r#"//! ```rust, no_run
+//! x
+//! ```
+fn x() { }
+"#);
+}
+
+#[test]
+fn rt_markdown_content_change_kept_verbatim1() {
+    rt(r#"//! [![github]](https://github.com/x)&ensp;[![crates-io]](https://crates.io/x)
+enum Precedence {
+    // + -
+}
+"#);
+}
+
+#[test]
+fn rt_markdown_hard_break1() {
+    let res = format_str("/// a b  \n/// c d\ntype X = u8;\n", &FormatConfig::default()).unwrap();
+    pretty_assertions::assert_str_eq!("/// a b c d\ntype X = u8;\n", res.rendered);
+}
+
+#[test]
+fn rt_markdown_multiline_label1() {
+    let res = format_str(r#"/// [ISAKMP/IKE
+/// amplification]: https://example.com/x
+fn rng_seed() { }
+"#, &FormatConfig::default()).unwrap();
+    pretty_assertions::assert_str_eq!(r#"/// [ISAKMP/IKE amplification]: https://example.com/x
+fn rng_seed() { }
+"#, res.rendered);
+}
+
+#[test]
+fn rt_markdown_multiline_title1() {
+    let res =
+        format_str(
+            "// > [first]: http://example.com \"\n// > second\"\nfn f() { }\n",
+            &FormatConfig::default(),
+        ).unwrap();
+    rt(&res.rendered);
+}
+
+#[test]
+fn rt_markdown_parser_panic1() {
+    let res = format_str(r#"extern  {
+    // GStaticMutex
+    //=========================================================================
+    //=========================================================================
+    // GStaticPrivate
+    //=========================================================================
+}
+"#, &FormatConfig::default()).unwrap();
+    assert!(res.lost_comments.is_empty());
+    rt(&res.rendered);
+}
+
+#[test]
+fn rt_markdown_reference_labels1() {
+    rt(r#"// See [MCP 295], [x][], and [Foo Bar][Baz Qux].
+//
+// [MCP 295]: https://github.com/rust-lang/compiler-team/issues/295
+//
+// [Baz Qux]: https://x.y
+//
+// [x]: https://z
+fn x() { }
+"#);
+}
+
+#[test]
+fn rt_markdown_unstable_kept_verbatim1() {
+    rt(r#"// ~? ERROR unknown start of token: `
+// ~? ERROR expected identifier, found `%`
+fn x() { }
 "#);
 }
 
@@ -541,11 +958,53 @@ fn rt_match_at3() {
 }
 
 #[test]
+fn rt_match_at_tuple_of_or1() {
+    rt(r#"fn f(x: E) {
+    match x {
+        y @ (A | B,) => { },
+        _ => { },
+    }
+}
+"#);
+}
+
+#[test]
 fn rt_match_attr_indent1() {
     rt(r#"fn main() {
     match x() {
         #[something]
         X => { },
+    }
+}
+"#);
+}
+
+#[test]
+fn rt_match_inner_attrs1() {
+    rt(r#"fn main() {
+    match f {
+        #![deny(x)]
+        Match => { },
+    }
+}
+"#);
+}
+
+#[test]
+fn rt_open_range_float1() {
+    rt(r#"fn main() {
+    _ = 0. ..;
+}
+"#);
+}
+
+#[test]
+fn rt_or_pattern_after_comment1() {
+    rt(r#"fn main() {
+    match x {
+        A => b,
+        // c
+        D | E => { },
     }
 }
 "#);
@@ -559,6 +1018,34 @@ fn rt_pat_field1() {
     }
 }
 "#)
+}
+
+#[test]
+fn rt_pat_rest_attrs1() {
+    rt(r#"fn main() {
+    let S {
+        a,
+        #[cfg(x)]
+        ..
+    } = s;
+}
+"#);
+}
+
+#[test]
+fn rt_pub_extern_crate1() {
+    rt(r#"pub extern crate core;
+"#);
+}
+
+#[test]
+fn rt_qself_struct1() {
+    rt(r#"fn main() {
+    <Foo as A>::Assoc {};
+    let <T as Trait>::Assoc { x } = y;
+    let <T as Trait>::Assoc(a) = y;
+}
+"#);
 }
 
 #[test]
@@ -584,6 +1071,46 @@ fn rt_rustfmt_skip_all_with_comments() {
                               def: String, k: Option<
                (
                   )>}
+}
+"#);
+}
+
+#[test]
+fn rt_rustfmt_skip_file_verbatim1() {
+    rt(r#"//! Docs
+// hi
+#![rustfmt::skip]
+fn   x() {}
+"#);
+}
+
+#[test]
+fn rt_rustfmt_skip_inner_line_comment_not_duplicated1() {
+    rt(r#"#[rustfmt::skip]
+fn main(// c
+) {}
+"#);
+}
+
+#[test]
+fn rt_rustfmt_skip_match_arm_comma1() {
+    rt(r#"fn main() {
+    match 1 {
+        #[rustfmt::skip]
+        _ => {},
+        #[rustfmt::skip]
+        _ =>   1,
+    }
+}
+"#);
+}
+
+#[test]
+fn rt_rustfmt_skip_mod_inner_attr1() {
+    rt(r#"#[rustfmt::skip]
+mod _rt {
+    #![allow]
+    fn   x() {}
 }
 "#);
 }
@@ -647,6 +1174,26 @@ fn rt_self_type() {
     fn something(self: i32) { }
 }
 "#);
+}
+
+#[test]
+fn rt_shebang_bare1() {
+    rt(r#"#!
+fn main() { }
+"#);
+}
+
+#[test]
+fn rt_shebang_like_inner_attr1() {
+    let res = format_str(r#"#!//bin/bash
+[allow(x)]
+fn main() {}
+"#, &FormatConfig::default()).unwrap();
+    pretty_assertions::assert_str_eq!(r#"// bin/bash
+#![allow(x)]
+
+fn main() { }
+"#, res.rendered);
 }
 
 #[test]
@@ -733,6 +1280,15 @@ fn rt_struct1() {
 }
 
 #[test]
+fn rt_struct_field_default1() {
+    rt(r#"struct S {
+    field1: Priv1 = { },
+    field2: Priv2 = Priv2,
+}
+"#);
+}
+
+#[test]
 fn rt_struct_generic1() {
     rt(r#"struct DefaultTupleStruct<A, B, C>(
     A,
@@ -780,12 +1336,32 @@ fn rt_trait2() {
 }
 
 #[test]
+fn rt_trait_alias_where1() {
+    rt(r#"trait MkSvc<T> = Svc<T>
+where
+    <Self as Svc<T>>::Res: Svc<T>;
+"#);
+}
+
+#[test]
 fn rt_trait_associated_type_where1() {
     rt(r#"trait ABC {
     type Iterator<'a>: Iterator<Item = &'a T>
     where
         T: 'a,
         Self: 'a;
+}
+"#);
+}
+
+#[test]
+fn rt_trait_fn_inner_attr1() {
+    rt(r#"trait T {
+    fn f() {
+        #![allow(x)]
+
+        a
+    }
 }
 "#);
 }
@@ -809,9 +1385,30 @@ fn rt_trait_impl_default_fn() {
 }
 
 #[test]
+fn rt_triple_star_block_comment_not_doc1() {
+    let res = format_str(r#"fn main() {
+    /*****! certainly not I */
+}
+"#, &FormatConfig::default()).unwrap();
+    pretty_assertions::assert_str_eq!(r#"fn main() {
+    // ! certainly not I
+}
+"#, res.rendered);
+}
+
+#[test]
 fn rt_try_try1() {
     rt(r#"fn main() {
     x().hello()??.await;
+}
+"#);
+}
+
+#[test]
+fn rt_tuple_index_text1() {
+    rt(r#"fn main() {
+    x.1_000;
+    S { 0x1: 1 };
 }
 "#);
 }
@@ -837,160 +1434,6 @@ fn rt_tuple_unit3() {
 }
 
 #[test]
-fn rt_type_assignment_where1() {
-    rt(r#"type CoreBitFields<const C: usize>
-where
-    [u8; (C + 7) / 8]: Sized = [u8; (C + 7) / 8];
-"#);
-}
-
-#[test]
-fn rt_unsafe_extern_c_() {
-    rt(r#"unsafe extern "C" { }
-"#);
-}
-
-fn rtc(text: &str, config: &FormatConfig) {
-    let res = format_str(text, config).unwrap();
-    assert!(res.lost_comments.is_empty(), "Comments remain: {:?}", res.lost_comments);
-    pretty_assertions::assert_str_eq!(text, res.rendered);
-}
-
-#[test]
-fn rttabs_struct_generic1() {
-    rt_tabs(r#"struct DefaultTupleStruct<A, B, C>(
-	A,
-	#[serde(default)]
-	B,
-	#[serde(default = "MyDefault::my_default")]
-	C,
-)
-where
-	C: MyDefault;
-"#);
-}
-
-#[test]
-fn rt_pub_extern_crate1() {
-    rt(r#"pub extern crate core;
-"#);
-}
-
-#[test]
-fn rt_unsafe_mod1() {
-    rt(r#"unsafe mod n;
-"#);
-}
-
-#[test]
-fn rt_variadic_named1() {
-    rt(r#"extern "C" {
-    fn foo(x: i32, va1: ...);
-}
-
-unsafe extern "C" fn v(n: usize, mut args: ...) { }
-
-type F = unsafe extern "C" fn(i32, rest: ...);
-"#);
-}
-
-#[test]
-fn rt_closure_binder_const1() {
-    rt(r#"fn main() {
-    for<'a> async move || -> () { };
-    const || { };
-}
-"#);
-}
-
-#[test]
-fn rt_qself_struct1() {
-    rt(r#"fn main() {
-    <Foo as A>::Assoc {};
-    let <T as Trait>::Assoc { x } = y;
-    let <T as Trait>::Assoc(a) = y;
-}
-"#);
-}
-
-#[test]
-fn rt_extern_type_generics1() {
-    rt(r#"extern "C" {
-    type A<T>
-    where
-        T: 'static;
-}
-"#);
-}
-
-#[test]
-fn rt_pat_rest_attrs1() {
-    rt(r#"fn main() {
-    let S {
-        a,
-        #[cfg(x)]
-        ..
-    } = s;
-}
-"#);
-}
-
-#[test]
-fn rt_match_inner_attrs1() {
-    rt(r#"fn main() {
-    match f {
-        #![deny(x)]
-        Match => { },
-    }
-}
-"#);
-}
-
-#[test]
-fn rt_doc_comment_after_brace_stays_with_item1() {
-    let res = format_str(r#"fn a() {
-}/// Docs for b
-fn b() { }
-"#, &FormatConfig::default()).unwrap();
-    assert!(res.lost_comments.is_empty());
-    pretty_assertions::assert_str_eq!(r#"fn a() { }
-
-/// Docs for b
-fn b() { }
-"#, res.rendered);
-}
-
-#[test]
-fn rt_lone_inner_attr1() {
-    rt(r#"#![deny]
-"#);
-}
-
-#[test]
-fn rt_rustfmt_skip_file_verbatim1() {
-    rt(r#"//! Docs
-// hi
-#![rustfmt::skip]
-fn   x() {}
-"#);
-}
-
-#[test]
-fn rt_macro_comment_before_close1() {
-    rt(r#"fn main() {
-    foo!(
-        // c
-    );
-}
-
-#[foo(
-    // c
-)]
-fn x() { }
-"#);
-}
-
-#[test]
 fn rt_turbofish_comment1() {
     rt(r#"fn main() {
     x.foo::<
@@ -1001,6 +1444,28 @@ fn rt_turbofish_comment1() {
         // e
         ::<u32>;
 }
+"#);
+}
+
+#[test]
+fn rt_type_alias_late_where1() {
+    rt(r#"type Alias = T
+where
+    String: From<>;
+"#);
+}
+
+#[test]
+fn rt_type_assignment_where1() {
+    rt(r#"type CoreBitFields<const C: usize>
+where
+    [u8; (C + 7) / 8]: Sized = [u8; (C + 7) / 8];
+"#);
+}
+
+#[test]
+fn rt_unsafe_extern_c_() {
+    rt(r#"unsafe extern "C" { }
 "#);
 }
 
@@ -1020,98 +1485,41 @@ fn rt_unsafe_loop_comment_before_brace1() {
 }
 
 #[test]
-fn rt_empty_comment1() {
-    rt(r#"//
-fn x() {
-    //
-    a;
+fn rt_unsafe_mod1() {
+    rt(r#"unsafe mod n;
+"#);
+}
+
+#[test]
+fn rt_variadic_comment1() {
+    rt(r#"unsafe extern "C" {
+    fn test(
+        _: i32,
+        // a
+        ap: ...
+    ) { }
 }
 "#);
 }
 
 #[test]
-fn rt_comments_around_inner_doc_merged1() {
-    let res = format_str(r#"// a
-//! Docs
-// b
-#[x]
-fn f() { }
-"#, &FormatConfig::default()).unwrap();
-    assert!(res.lost_comments.is_empty());
-    pretty_assertions::assert_str_eq!(r#"//! Docs
-// a b
-#[x]
-fn f() { }
-"#, res.rendered);
-    rt(&res.rendered);
+fn rt_variadic_named1() {
+    rt(r#"extern "C" {
+    fn foo(x: i32, va1: ...);
 }
 
-#[test]
-fn rt_triple_star_block_comment_not_doc1() {
-    let res = format_str(r#"fn main() {
-    /*****! certainly not I */
-}
-"#, &FormatConfig::default()).unwrap();
-    pretty_assertions::assert_str_eq!(r#"fn main() {
-    // ! certainly not I
-}
-"#, res.rendered);
-}
+unsafe extern "C" fn v(n: usize, mut args: ...) { }
 
-#[test]
-fn rt_shebang_bare1() {
-    rt(r#"#!
-fn main() { }
+type F = unsafe extern "C" fn(i32, rest: ...);
 "#);
 }
 
 #[test]
-fn rt_shebang_like_inner_attr1() {
-    let res = format_str(r#"#!//bin/bash
-[allow(x)]
-fn main() {}
-"#, &FormatConfig::default()).unwrap();
-    pretty_assertions::assert_str_eq!(r#"// bin/bash
-#![allow(x)]
-
-fn main() { }
-"#, res.rendered);
-}
-
-#[test]
-fn rt_markdown_reference_labels1() {
-    rt(r#"// See [MCP 295], [x][], and [Foo Bar][Baz Qux].
-//
-// [MCP 295]: https://github.com/rust-lang/compiler-team/issues/295
-//
-// [Baz Qux]: https://x.y
-//
-// [x]: https://z
-fn x() { }
-"#);
-}
-
-#[test]
-fn rt_markdown_unstable_kept_verbatim1() {
-    rt(r#"// ~? ERROR unknown start of token: `
-// ~? ERROR expected identifier, found `%`
-fn x() { }
-"#);
-}
-
-#[test]
-fn rt_trait_alias_where1() {
-    rt(r#"trait MkSvc<T> = Svc<T>
+fn rt_where_pred_attr1() {
+    rt(r#"fn foo()
 where
-    <Self as Svc<T>>::Res: Svc<T>;
-"#);
-}
-
-#[test]
-fn rt_open_range_float1() {
-    rt(r#"fn main() {
-    _ = 0. ..;
-}
+    #[derive]
+    T:  { }
 "#);
 }
 
@@ -1131,373 +1539,22 @@ where
     rt(&res.rendered);
 }
 
-#[test]
-fn rt_rustfmt_skip_inner_line_comment_not_duplicated1() {
-    rt(r#"#[rustfmt::skip]
-fn main(// c
-) {}
-"#);
+fn rtc(text: &str, config: &FormatConfig) {
+    let res = format_str(text, config).unwrap();
+    assert!(res.lost_comments.is_empty(), "Comments remain: {:?}", res.lost_comments);
+    pretty_assertions::assert_str_eq!(text, res.rendered);
 }
 
 #[test]
-fn rt_float_dot_method1() {
-    rt(r#"fn main() {
-    _ = 0. .to_string();
-    _ = .. ..;
-}
-"#);
-}
-
-#[test]
-fn rt_comment_before_comma1() {
-    let res = format_str(r#"fn main() {
-    f(a /* c */, b);
-    let [x /* e */, y] = z;
-}
-"#, &FormatConfig::default()).unwrap();
-    pretty_assertions::assert_str_eq!(r#"fn main() {
-    f(
-        a,
-        // c
-        b,
-    );
-    let [
-        x,
-        // e
-        y,
-    ] = z;
-}
-"#, res.rendered);
-    rt(&res.rendered);
-}
-
-#[test]
-fn rt_comment_before_trailing_comma1() {
-    let res = format_str(r#"fn main() {
-    S { a: 1, b: 2 /* c */, };
-}
-"#, &FormatConfig::default()).unwrap();
-    rt(&res.rendered);
-    assert!(res.rendered.contains("// c"));
-}
-
-#[test]
-fn rt_lifetime_param_comment1() {
-    rt(r#"fn foo(_: impl for<
-    /// doc
-    'a,
-> FnOnce() -> &'a u32) { }
-"#);
-}
-
-#[test]
-fn rt_dyn_comment1() {
-    let res = format_str(r#"fn f(x: Box</* c */ dyn A + 'static>) {}
-"#, &FormatConfig::default()).unwrap();
-    assert!(res.lost_comments.is_empty());
-    rt(&res.rendered);
-}
-
-#[test]
-fn rt_long_else_if_chain_fast1() {
-    std::thread::Builder::new().stack_size(256 * 1024 * 1024).spawn(|| {
-        let mut text = String::from("fn f(v: u32) -> u32 {\n    if v == 0 {\n        0\n");
-        for i in 1 .. 2000 {
-            text.push_str(&format!("    }} else if v == {} {{\n        {}\n", i, i));
-        }
-        text.push_str("    } else {\n        0\n    }\n}\n");
-        let start = std::time::Instant::now();
-        rt(&text);
-        assert!(start.elapsed() < std::time::Duration::from_secs(10), "Took {:?}", start.elapsed());
-    }).unwrap().join().unwrap();
-}
-
-#[test]
-fn rt_rustfmt_skip_match_arm_comma1() {
-    rt(r#"fn main() {
-    match 1 {
-        #[rustfmt::skip]
-        _ => {},
-        #[rustfmt::skip]
-        _ =>   1,
-    }
-}
-"#);
-}
-
-#[test]
-fn rt_trait_fn_inner_attr1() {
-    rt(r#"trait T {
-    fn f() {
-        #![allow(x)]
-
-        a
-    }
-}
-"#);
-}
-
-#[test]
-fn rt_macro_lossy_parse_kept1() {
-    rt(r#"c_enum!{
-    enum thread_state {
-        pub B_THREAD_RUNNING = 1,
-    }
-}
-
-fn f() {
-    assert_eq!(match c {
-        0...3 => 1,
-        _ => 2
-    }, 1);
-}
-"#);
-}
-
-#[test]
-fn rt_macro_trailing_separators_kept1() {
-    rt(r#"fn f() {
-    quote!{
-        fn serialize<S>() -> u8
-        where
-            S: Serializer, { }
-
-        fn g() -> impl Sized + { }
-    };
-}
-"#);
-}
-
-#[test]
-fn rt_markdown_code_fence_info1() {
-    rt(r#"//! ```rust, no_run
-//! x
-//! ```
-fn x() { }
-"#);
-}
-
-#[test]
-fn rt_markdown_autolinks1() {
-    rt(r#"// * Henry <hdevalence@hdevalence.ca> and <https://x.y/z>
-fn x() { }
-"#);
-}
-
-#[test]
-fn rt_markdown_multiline_label1() {
-    let res = format_str(r#"/// [ISAKMP/IKE
-/// amplification]: https://example.com/x
-fn rng_seed() { }
-"#, &FormatConfig::default()).unwrap();
-    pretty_assertions::assert_str_eq!(r#"/// [ISAKMP/IKE amplification]: https://example.com/x
-fn rng_seed() { }
-"#, res.rendered);
-}
-
-#[test]
-fn rt_markdown_parser_panic1() {
-    let res = format_str(r#"extern  {
-    // GStaticMutex
-    //=========================================================================
-    //=========================================================================
-    // GStaticPrivate
-    //=========================================================================
-}
-"#, &FormatConfig::default()).unwrap();
-    assert!(res.lost_comments.is_empty());
-    rt(&res.rendered);
-}
-
-#[test]
-fn rt_macro_nested_receiver_fast1() {
-    std::thread::Builder::new().stack_size(256 * 1024 * 1024).spawn(|| {
-        let mut text = String::from("fn x() {\n    quote!{\n        fn foo(\n");
-        for _ in 0 .. 21 {
-            text.push_str("self: foo<{ fn foo(\n");
-        }
-        for _ in 0 .. 21 {
-            text.push_str(")}>\n");
-        }
-        text.push_str(") {}\n    };\n}\n");
-        let start = std::time::Instant::now();
-        format_str(&text, &FormatConfig::default()).unwrap();
-        assert!(start.elapsed() < std::time::Duration::from_secs(10), "Took {:?}", start.elapsed());
-    }).unwrap().join().unwrap();
-}
-
-#[test]
-fn rt_markdown_content_change_kept_verbatim1() {
-    rt(r#"//! [![github]](https://github.com/x)&ensp;[![crates-io]](https://crates.io/x)
-enum Precedence {
-    // + -
-}
-"#);
-}
-
-#[test]
-fn rt_rustfmt_skip_mod_inner_attr1() {
-    rt(r#"#[rustfmt::skip]
-mod _rt {
-    #![allow]
-    fn   x() {}
-}
-"#);
-}
-
-#[test]
-fn rt_macro_no_dyn_added1() {
-    rt(r#"should_parse!({
-    type A = Box<Foo +>;
-});
-"#);
-}
-
-#[test]
-fn rt_macro_doc_comment_turbofish1() {
-    rt(r#"fn main() {
-    println!(size_of
-        /// injected
-        ::<Foo>)
-}
-"#);
-}
-
-#[test]
-fn rt_long_line_array_fast1() {
-    let mut text = String::from("pub const T: [u16; 8000] = [\n");
-    for i in 0 .. 8000 {
-        text.push_str(&format!("    0x{:04x},\n", i));
-    }
-    text.push_str("];\n");
-    let one_line = text.replace(",\n    ", ", ");
-    let start = std::time::Instant::now();
-    let res = format_str(&one_line, &FormatConfig::default()).unwrap();
-    assert!(start.elapsed() < std::time::Duration::from_secs(10), "Took {:?}", start.elapsed());
-    assert!(res.rendered.contains("    0x1f3f,\n"));
-    rt(&res.rendered);
-}
-
-#[test]
-fn rt_markdown_hard_break1() {
-    let res = format_str("/// a b  \n/// c d\ntype X = u8;\n", &FormatConfig::default()).unwrap();
-    pretty_assertions::assert_str_eq!("/// a b c d\ntype X = u8;\n", res.rendered);
-}
-
-#[test]
-fn rt_markdown_multiline_title1() {
-    let res =
-        format_str(
-            "// > [first]: http://example.com \"\n// > second\"\nfn f() { }\n",
-            &FormatConfig::default(),
-        ).unwrap();
-    rt(&res.rendered);
-}
-
-#[test]
-fn rt_macro_nested_tuple_field1() {
-    rt(r#"fn f() {
-    assert_eq!(&value.0.0)
-}
-"#);
-}
-
-#[test]
-fn rt_fn_pointer_arg_comments1() {
-    rt(r#"type F = fn(
-    *const DisplayInfo,
-    // c
-    *mut *mut ImageOutput,
-) -> Status;
-type G = Option<fn(
-    a: u32,
-    /// doc
-    param4: u32,
-) -> i32>;
-"#);
-}
-
-#[test]
-fn rt_assoc_constraint_generics1() {
-    rt(r#"fn f<T: Trait<Gat<'a>: Bound>>() { }
-"#);
-}
-
-#[test]
-fn rt_anonymous_param1() {
-    rt(r#"trait T {
-    fn f(Box<u8>);
-}
-"#);
-}
-
-#[test]
-fn rt_tuple_index_text1() {
-    rt(r#"fn main() {
-    x.1_000;
-    S { 0x1: 1 };
-}
-"#);
-}
-
-#[test]
-fn rt_int_literal_tuple_index1() {
-    rt(r#"fn main() {
-    0 .0;
-}
-"#);
-}
-
-#[test]
-fn rt_macro_int_literal_dot1() {
-    rt(r#"fn main() {
-    m!(1 .; 1. .);
-}
-"#);
-}
-
-#[test]
-fn rt_variadic_comment1() {
-    rt(r#"unsafe extern "C" {
-    fn test(
-        _: i32,
-        // a
-        ap: ...
-    ) { }
-}
-"#);
-}
-
-#[test]
-fn rt_if_let_guard_eq_comment1() {
-    rt(r#"fn foo() {
-    match () {
-        () if let Foo {}
-            // a
-            = Foo => { },
-    }
-}
-"#);
-}
-
-#[test]
-fn rt_or_pattern_after_comment1() {
-    rt(r#"fn main() {
-    match x {
-        A => b,
-        // c
-        D | E => { },
-    }
-}
-"#);
-}
-
-#[test]
-fn rt_macro_bang_comment1() {
-    rt(r#"fn main() {
-    m
-    // a
-    !();
-}
+fn rttabs_struct_generic1() {
+    rt_tabs(r#"struct DefaultTupleStruct<A, B, C>(
+	A,
+	#[serde(default)]
+	B,
+	#[serde(default = "MyDefault::my_default")]
+	C,
+)
+where
+	C: MyDefault;
 "#);
 }

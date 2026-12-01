@@ -18,6 +18,121 @@ fn ow(before: &str, want_after: &str) {
 }
 
 #[test]
+fn ow_block_comment_chain_before_code1() {
+    ow(r#"fn f() {/* a
+*/ /*b*/  }
+"#, r#"fn f() {
+    // a b
+}
+"#);
+}
+
+#[test]
+fn ow_block_comment_line_end_after_semi1() {
+    ow(r#"fn foo() {
+    ;/* a */
+}
+"#, r#"fn foo() {
+    // a
+    ;
+}
+"#);
+}
+
+#[test]
+fn ow_block_comment_line_end_multiline1() {
+    ow(r#"fn foo() {/* a
+*/}
+"#, r#"fn foo() {
+    // a
+}
+"#);
+}
+
+#[test]
+fn ow_block_comment_line_end_then_line_comment1() {
+    ow(r#"fn foo() {
+    x; /* a */ // b
+    y;
+}
+"#, r#"fn foo() {
+    // a b
+    x;
+    y;
+}
+"#);
+}
+
+#[test]
+fn ow_combine_after_sort1() {
+    owc_stable(r#"pub use a::*;
+mod b { }
+pub use c::*;
+"#, r#"mod b { }
+
+pub use {
+    a::*,
+    c::*,
+};
+"#, &FormatConfig {
+        import_normalization: ImportNormalizationMode::Combine,
+        declaration_normalization: DeclarationNormalizationMode::Auto,
+        ..Default::default()
+    });
+}
+
+#[test]
+fn ow_combine_empty_use_keeps_comment1() {
+    owc_stable(r#"// a
+use {};
+use x::{};
+"#, r#"// a
+use {};
+use x::{};
+"#, &FormatConfig {
+        import_normalization: ImportNormalizationMode::Combine,
+        ..Default::default()
+    });
+}
+
+#[test]
+fn ow_combine_pub_use_comment1() {
+    owc_stable(r#"pub use a as b;
+/// x
+pub use c as d;
+"#, r#"pub use a as b;
+
+/// x
+pub use c as d;
+"#, &FormatConfig {
+        import_normalization: ImportNormalizationMode::Combine,
+        declaration_normalization: DeclarationNormalizationMode::Auto,
+        ..Default::default()
+    });
+}
+
+#[test]
+fn ow_combine_self_rename1() {
+    owc_stable(r#"use std::error::{self as foo};
+use std::io::Error;
+"#, r#"use std::{
+    error::{
+        self as foo,
+    },
+    io::Error,
+};
+"#, &FormatConfig {
+        import_normalization: ImportNormalizationMode::Combine,
+        ..Default::default()
+    });
+}
+
+#[test]
+fn ow_comment_empty_line_no_trailing_space1() {
+    ow("//\n// See x.\n//\n// y\nfn main() {}\n", "// See x.\n//\n// y\nfn main() { }\n");
+}
+
+#[test]
 fn ow_declaration_normalization_auto() {
     owc(r#"fn my_func() { }
 
@@ -1120,6 +1235,23 @@ fn ow_dont_format_when_explicit_normal() {
 }
 
 #[test]
+fn ow_dyn_long_no_blank_line1() {
+    ow(r#"fn id() -> dyn Fn(
+    &dyn Fn(
+        &dyn Fn(
+            &dyn Fn(&dyn Fn(&dyn Fn(&dyn Fn(&dyn Fn(&dyn Fn(&dyn Fn(&dyn Fn(&dyn Fn()))))))))
+        )
+    )
+) {}
+"#, r#"fn id() -> dyn
+    Fn(
+        &dyn Fn(&dyn Fn(&dyn Fn(&dyn Fn(&dyn Fn(&dyn Fn(&dyn Fn(&dyn Fn(&dyn Fn(&dyn Fn(&dyn Fn())))))))))),
+    ) {
+}
+"#);
+}
+
+#[test]
 fn ow_external_formatter_adjust_indent_off() {
     let mut external_formatters = BTreeMap::new();
     external_formatters.insert("cat".to_string(), ExternalFormatterConfig {
@@ -1272,6 +1404,21 @@ fn ow_genem_skip_no_attrs() {
                   )>}
 }
 "#);
+}
+
+#[test]
+fn ow_import_combine_duplicate_attr_comment_dropped1() {
+    let res = format_str(r#"// Comment A
+#[cfg(feature = "x")]
+use a;
+// Comment A
+#[cfg(feature = "x")]
+use b;
+"#, &FormatConfig {
+        import_normalization: genemichaels_lib::ImportNormalizationMode::Combine,
+        ..Default::default()
+    }).unwrap();
+    assert!(res.lost_comments.is_empty(), "Comments lost: {:?}", res.lost_comments);
 }
 
 #[test]
@@ -1655,6 +1802,82 @@ fn ow_inner_doc_line_end() {
 }
 
 #[test]
+fn ow_macro_match_keep_arm_commas1() {
+    ow(r#"fn main() {
+    println!("{:?}", match {} { x => {} y => 1 });
+}
+"#, r#"fn main() {
+    println!("{:?}", match { } {
+        x => { }
+        y => 1
+    });
+}
+"#);
+}
+
+#[test]
+fn ow_macro_tuple_keep_no_trailing_comma1() {
+    ow(r#"fn main() {
+    assert_eq!(((1, 2,
+// c
+ 3)));
+}
+"#, r#"fn main() {
+    assert_eq!(((
+        1,
+        2,
+        // c
+        3
+    )));
+}
+"#);
+}
+
+#[test]
+fn ow_match_arm_comma_comment1() {
+    ow(r#"fn main() {
+    match i {
+        .. => {}
+// a
+,
+        _ => ()
+// b
+,
+    }
+}
+"#, r#"fn main() {
+    match i {
+        .. => { },
+        // a
+        _ => (),
+        // b
+    }
+}
+"#);
+}
+
+fn ow_no_lost(before: &str, want_after: &str) {
+    let res = format_str(before, &FormatConfig::default()).unwrap();
+    assert!(res.lost_comments.is_empty(), "Comments lost: {:?}", res.lost_comments);
+    pretty_assertions::assert_str_eq!(want_after, res.rendered);
+}
+
+#[test]
+fn ow_ptr_type_comment1() {
+    ow(r#"fn main() {
+    let x = y as *
+// a
+const u8;
+}
+"#, r#"fn main() {
+    let x = y as *
+        // a
+        const u8;
+}
+"#);
+}
+
+#[test]
 fn ow_raw_string_wrap() {
     owc(
         r##"fn main() {
@@ -1677,6 +1900,39 @@ fn ow_raw_string_wrap() {
             ..Default::default()
         },
     );
+}
+
+#[test]
+fn ow_relocate_comment_item_keyword1() {
+    ow_no_lost(r#"struct /* c */Url;
+"#, r#"// c
+struct Url;
+"#);
+}
+
+#[test]
+fn ow_relocate_comment_merge1() {
+    ow_no_lost(r#"// a
+type T/* b */ = f32;
+"#, r#"// a b
+type T = f32;
+"#);
+}
+
+#[test]
+fn ow_relocate_comment_statement1() {
+    ow_no_lost(r#"fn main() {
+    let mut /* c */a = 1;
+    const FOO: usize /* d */= 0;
+}
+"#, r#"fn main() {
+    // c
+    let mut a = 1;
+    const FOO: usize
+    // d
+    = 0;
+}
+"#);
 }
 
 #[test]
@@ -1723,15 +1979,19 @@ fn ow_rustfmt_skip_end_line_end_comment_keep() {
 }
 
 #[test]
-fn ow_rustfmt_skip_start_comment_duplication() {
+fn ow_rustfmt_skip_inner_and_after_comment() {
     owc(r#"fn main() {
-    #[rustfmt::skip] // early comment
-    struct SomeStrangeIndentation { }
+    #[rustfmt::skip]
+    let
+    // inner
+    (); // after
 }
 "#, r#"fn main() {
-    // early comment
+    // after
     #[rustfmt::skip]
-    struct SomeStrangeIndentation { }
+    let
+    // inner
+    ();
 }
 "#, &FormatConfig {
         max_width: 120,
@@ -1762,346 +2022,19 @@ fn ow_rustfmt_skip_inner_line_end_comment() {
 }
 
 #[test]
-fn ow_rustfmt_skip_inner_and_after_comment() {
+fn ow_rustfmt_skip_start_comment_duplication() {
     owc(r#"fn main() {
-    #[rustfmt::skip]
-    let
-    // inner
-    (); // after
+    #[rustfmt::skip] // early comment
+    struct SomeStrangeIndentation { }
 }
 "#, r#"fn main() {
-    // after
+    // early comment
     #[rustfmt::skip]
-    let
-    // inner
-    ();
+    struct SomeStrangeIndentation { }
 }
 "#, &FormatConfig {
         max_width: 120,
         explicit_markdown_comments: true,
-        ..Default::default()
-    });
-}
-
-#[test]
-fn ow_vec_macro_trailing_comma() {
-    ow(r#"fn main() {
-    let x = vec![1, 2, 3,];
-}
-"#, r#"fn main() {
-    let x = vec![1, 2, 3];
-}
-"#);
-}
-
-#[test]
-fn ow_vec_macro_trailing_comma_split() {
-    owc(r#"fn main() {
-    let x = vec![1, 2, 3];
-}
-"#, r#"fn main() {
-    let x =
-        vec![
-            1,
-            2,
-            3,
-        ];
-}
-"#, &FormatConfig {
-        max_width: 20,
-        ..Default::default()
-    });
-}
-
-fn owc(before: &str, want_after: &str, config: &FormatConfig) {
-    let res = format_str(before, config).unwrap();
-    assert!(
-        want_after == res.rendered,
-        "Formatted text changed:\n\nWant after:\n{}\n\nAfter:\n{}\n",
-        want_after
-            .split("\n")
-            .enumerate()
-            .map(|(line, text)| format!("{:>03} [{}]", line, text))
-            .collect::<Vec<String>>()
-            .join("\n"),
-        res
-            .rendered
-            .split("\n")
-            .enumerate()
-            .map(|(line, text)| format!("{:>03} [{}]", line, text))
-            .collect::<Vec<String>>()
-            .join("\n")
-    );
-}
-
-#[test]
-fn rt_external_formatter_raw_string() {
-    let res = format_str(r##"fn f() -> &'static str {
-    let x =
-        //# genemichaels-external: fake
-        r#"
-       aaaaa
-    "#;
-}
-"##, &FormatConfig {
-        external_formatters: BTreeMap::from([("fake".to_string(), ExternalFormatterConfig {
-            commandline: vec!["sed".to_string(), "s/a/b/g".to_string()],
-            adjust_indent: false,
-        })]),
-        ..Default::default()
-    }).unwrap();
-    pretty_assertions::assert_str_eq!(r##"fn f() -> &'static str {
-    let x =
-        //# genemichaels-external: fake
-        r#"
-       bbbbb
-    "#;
-}
-"##, res.rendered);
-}
-
-#[test]
-fn ow_block_comment_line_end_multiline1() {
-    ow(r#"fn foo() {/* a
-*/}
-"#, r#"fn foo() {
-    // a
-}
-"#);
-}
-
-#[test]
-fn ow_block_comment_line_end_after_semi1() {
-    ow(r#"fn foo() {
-    ;/* a */
-}
-"#, r#"fn foo() {
-    // a
-    ;
-}
-"#);
-}
-
-#[test]
-fn ow_block_comment_line_end_then_line_comment1() {
-    ow(r#"fn foo() {
-    x; /* a */ // b
-    y;
-}
-"#, r#"fn foo() {
-    // a b
-    x;
-    y;
-}
-"#);
-}
-
-#[test]
-fn ow_macro_tuple_keep_no_trailing_comma1() {
-    ow(r#"fn main() {
-    assert_eq!(((1, 2,
-// c
- 3)));
-}
-"#, r#"fn main() {
-    assert_eq!(((
-        1,
-        2,
-        // c
-        3
-    )));
-}
-"#);
-}
-
-#[test]
-fn ow_macro_match_keep_arm_commas1() {
-    ow(r#"fn main() {
-    println!("{:?}", match {} { x => {} y => 1 });
-}
-"#, r#"fn main() {
-    println!("{:?}", match { } {
-        x => { }
-        y => 1
-    });
-}
-"#);
-}
-
-fn ow_no_lost(before: &str, want_after: &str) {
-    let res = format_str(before, &FormatConfig::default()).unwrap();
-    assert!(res.lost_comments.is_empty(), "Comments lost: {:?}", res.lost_comments);
-    pretty_assertions::assert_str_eq!(want_after, res.rendered);
-}
-
-#[test]
-fn ow_relocate_comment_item_keyword1() {
-    ow_no_lost(r#"struct /* c */Url;
-"#, r#"// c
-struct Url;
-"#);
-}
-
-#[test]
-fn ow_relocate_comment_statement1() {
-    ow_no_lost(r#"fn main() {
-    let mut /* c */a = 1;
-    const FOO: usize /* d */= 0;
-}
-"#, r#"fn main() {
-    // c
-    let mut a = 1;
-    const FOO: usize
-    // d
-    = 0;
-}
-"#);
-}
-
-#[test]
-fn ow_relocate_comment_merge1() {
-    ow_no_lost(r#"// a
-type T/* b */ = f32;
-"#, r#"// a b
-type T = f32;
-"#);
-}
-
-#[test]
-fn ow_import_combine_duplicate_attr_comment_dropped1() {
-    let res = format_str(r#"// Comment A
-#[cfg(feature = "x")]
-use a;
-// Comment A
-#[cfg(feature = "x")]
-use b;
-"#, &FormatConfig {
-        import_normalization: genemichaels_lib::ImportNormalizationMode::Combine,
-        ..Default::default()
-    }).unwrap();
-    assert!(res.lost_comments.is_empty(), "Comments lost: {:?}", res.lost_comments);
-}
-
-#[test]
-fn ow_match_arm_comma_comment1() {
-    ow(r#"fn main() {
-    match i {
-        .. => {}
-// a
-,
-        _ => ()
-// b
-,
-    }
-}
-"#, r#"fn main() {
-    match i {
-        .. => { },
-        // a
-        _ => (),
-        // b
-    }
-}
-"#);
-}
-
-#[test]
-fn ow_block_comment_chain_before_code1() {
-    ow(r#"fn f() {/* a
-*/ /*b*/  }
-"#, r#"fn f() {
-    // a b
-}
-"#);
-}
-
-#[test]
-fn ow_ptr_type_comment1() {
-    ow(r#"fn main() {
-    let x = y as *
-// a
-const u8;
-}
-"#, r#"fn main() {
-    let x = y as *
-        // a
-        const u8;
-}
-"#);
-}
-
-#[test]
-fn ow_comment_empty_line_no_trailing_space1() {
-    ow("//\n// See x.\n//\n// y\nfn main() {}\n", "// See x.\n//\n// y\nfn main() { }\n");
-}
-
-fn owc_stable(before: &str, want_after: &str, config: &FormatConfig) {
-    owc(before, want_after, config);
-    let res = format_str(want_after, config).unwrap();
-    assert!(res.lost_comments.is_empty(), "Comments remain: {:?}", res.lost_comments);
-    pretty_assertions::assert_str_eq!(want_after, res.rendered);
-}
-
-#[test]
-fn ow_combine_empty_use_keeps_comment1() {
-    owc_stable(r#"// a
-use {};
-use x::{};
-"#, r#"// a
-use {};
-use x::{};
-"#, &FormatConfig {
-        import_normalization: ImportNormalizationMode::Combine,
-        ..Default::default()
-    });
-}
-
-#[test]
-fn ow_combine_self_rename1() {
-    owc_stable(r#"use std::error::{self as foo};
-use std::io::Error;
-"#, r#"use std::{
-    error::{
-        self as foo,
-    },
-    io::Error,
-};
-"#, &FormatConfig {
-        import_normalization: ImportNormalizationMode::Combine,
-        ..Default::default()
-    });
-}
-
-#[test]
-fn ow_combine_after_sort1() {
-    owc_stable(r#"pub use a::*;
-mod b { }
-pub use c::*;
-"#, r#"mod b { }
-
-pub use {
-    a::*,
-    c::*,
-};
-"#, &FormatConfig {
-        import_normalization: ImportNormalizationMode::Combine,
-        declaration_normalization: DeclarationNormalizationMode::Auto,
-        ..Default::default()
-    });
-}
-
-#[test]
-fn ow_combine_pub_use_comment1() {
-    owc_stable(r#"pub use a as b;
-/// x
-pub use c as d;
-"#, r#"pub use a as b;
-
-/// x
-pub use c as d;
-"#, &FormatConfig {
-        import_normalization: ImportNormalizationMode::Combine,
-        declaration_normalization: DeclarationNormalizationMode::Auto,
         ..Default::default()
     });
 }
@@ -2142,20 +2075,45 @@ fn main() { }
 }
 
 #[test]
-fn ow_dyn_long_no_blank_line1() {
-    ow(r#"fn id() -> dyn Fn(
-    &dyn Fn(
-        &dyn Fn(
-            &dyn Fn(&dyn Fn(&dyn Fn(&dyn Fn(&dyn Fn(&dyn Fn(&dyn Fn(&dyn Fn(&dyn Fn()))))))))
-        )
-    )
-) {}
-"#, r#"fn id() -> dyn
-    Fn(
-        &dyn Fn(&dyn Fn(&dyn Fn(&dyn Fn(&dyn Fn(&dyn Fn(&dyn Fn(&dyn Fn(&dyn Fn(&dyn Fn(&dyn Fn())))))))))),
-    ) {
+fn ow_syn3_impl_const_unparseable() {
+    let res = format_str("impl const Drop for S { }\n", &FormatConfig::default());
+    assert!(res.is_err(), "expected const impl to fail parsing, got: {:?}", res.map(|r| r.rendered));
+}
+
+#[test]
+fn ow_syn3_static_closure_unparseable() {
+    let res = format_str("fn f() {\n    let c = static || 3;\n}\n", &FormatConfig::default());
+    assert!(res.is_err(), "expected static closure to fail parsing, got: {:?}", res.map(|r| r.rendered));
+}
+
+#[test]
+fn ow_vec_macro_trailing_comma() {
+    ow(r#"fn main() {
+    let x = vec![1, 2, 3,];
+}
+"#, r#"fn main() {
+    let x = vec![1, 2, 3];
 }
 "#);
+}
+
+#[test]
+fn ow_vec_macro_trailing_comma_split() {
+    owc(r#"fn main() {
+    let x = vec![1, 2, 3];
+}
+"#, r#"fn main() {
+    let x =
+        vec![
+            1,
+            2,
+            3,
+        ];
+}
+"#, &FormatConfig {
+        max_width: 20,
+        ..Default::default()
+    });
 }
 
 #[test]
@@ -2165,4 +2123,58 @@ fn ow_verbatim_comment_trailing_blank_lines1() {
         "//! # A\n//!\n//! plus one[^1] and  x\n",
         &FormatConfig::default(),
     );
+}
+
+fn owc(before: &str, want_after: &str, config: &FormatConfig) {
+    let res = format_str(before, config).unwrap();
+    assert!(
+        want_after == res.rendered,
+        "Formatted text changed:\n\nWant after:\n{}\n\nAfter:\n{}\n",
+        want_after
+            .split("\n")
+            .enumerate()
+            .map(|(line, text)| format!("{:>03} [{}]", line, text))
+            .collect::<Vec<String>>()
+            .join("\n"),
+        res
+            .rendered
+            .split("\n")
+            .enumerate()
+            .map(|(line, text)| format!("{:>03} [{}]", line, text))
+            .collect::<Vec<String>>()
+            .join("\n")
+    );
+}
+
+fn owc_stable(before: &str, want_after: &str, config: &FormatConfig) {
+    owc(before, want_after, config);
+    let res = format_str(want_after, config).unwrap();
+    assert!(res.lost_comments.is_empty(), "Comments remain: {:?}", res.lost_comments);
+    pretty_assertions::assert_str_eq!(want_after, res.rendered);
+}
+
+#[test]
+fn rt_external_formatter_raw_string() {
+    let res = format_str(r##"fn f() -> &'static str {
+    let x =
+        //# genemichaels-external: fake
+        r#"
+       aaaaa
+    "#;
+}
+"##, &FormatConfig {
+        external_formatters: BTreeMap::from([("fake".to_string(), ExternalFormatterConfig {
+            commandline: vec!["sed".to_string(), "s/a/b/g".to_string()],
+            adjust_indent: false,
+        })]),
+        ..Default::default()
+    }).unwrap();
+    pretty_assertions::assert_str_eq!(r##"fn f() -> &'static str {
+    let x =
+        //# genemichaels-external: fake
+        r#"
+       bbbbb
+    "#;
+}
+"##, res.rendered);
 }

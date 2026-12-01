@@ -11,8 +11,8 @@ readme = "./readme.md"
 markdown = { version = "=1.0.0" }
 proc-macro2 = { version = "1", features = ["span-locations"] }
 quote = "1"
-syn = { version = "2", features = ["full", "visit-mut", "clone-impls", "fold", "extra-traits"] }
-cargo-manifest = "0.19"
+syn = { version = "3", features = ["full", "visit-mut", "clone-impls", "fold", "extra-traits"] }
+cargo-manifest = "0.21"
 derive_more = { version = "2", features = ["full"] }
 loga = { workspace = true }
 serde = { workspace = true }

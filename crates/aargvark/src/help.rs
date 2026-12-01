@@ -301,7 +301,7 @@ impl VarkRetHelp {
             content: &HelpProductionType,
         ) {
             let mut table = comfy_table::Table::new();
-            table.load_preset(comfy_table::presets::NOTHING);
+            table.load_style(comfy_table::presets::NOTHING);
             table.set_content_arrangement(comfy_table::ContentArrangement::Dynamic);
             match content {
                 HelpProductionType::Struct(struct_) => {

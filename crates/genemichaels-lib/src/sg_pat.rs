@@ -97,54 +97,6 @@ impl Formattable for &Pat {
                                 None
                             }, &prefix)
                         }, at.0.span.start(), " @", |out: &mut MakeSegsState, base_indent: &Alignment| {
-                            loop {
-                                let Pat::Tuple(t) = at.1.as_ref() else {
-                                    break;
-                                };
-                                if t.elems.len() != 1 {
-                                    break;
-                                }
-                                let Pat::Or(x) = t.elems.iter().next().unwrap() else {
-                                    break;
-                                };
-
-                                // Not actually a tuple, but an @-bind | grouping snowflake syntax. Workaround
-                                // https://github.com/dtolnay/syn/issues/1352
-                                let mut sg0 = new_sg(out);
-                                let sg = &mut sg0;
-                                let prefix_start = t.paren_token.span.open().start();
-                                let suffix_start = t.paren_token.span.close().start();
-                                if out.whitespaces.contains_key(&HashLineColumn(suffix_start)) {
-                                    sg.initial_split();
-                                }
-                                append_whitespace(out, base_indent, sg, prefix_start);
-                                sg.seg(out, "(");
-                                let indent = base_indent.indent();
-                                let empty = x.leading_vert.is_some() || !x.cases.is_empty();
-                                if empty {
-                                    sg.split(out, indent.clone(), true);
-                                    if let Some(v) = &x.leading_vert {
-                                        append_whitespace(out, base_indent, sg, v.span.start());
-                                        sg.seg(out, "| ");
-                                    }
-                                    append_inline_list_raw(
-                                        out,
-                                        base_indent,
-                                        sg,
-                                        " |",
-                                        &x.cases,
-                                        InlineListSuffix::<Expr>::None,
-                                    );
-                                }
-                                append_whitespace(out, &indent, sg, suffix_start);
-                                if !empty {
-                                    sg.split(out, base_indent.clone(), false);
-                                }
-                                sg.seg(out, ")");
-                                return sg0.build(out);
-                            };
-
-                            // A real tuple, do normal generation
                             at.1.make_segs(out, base_indent)
                         })
                     } else {

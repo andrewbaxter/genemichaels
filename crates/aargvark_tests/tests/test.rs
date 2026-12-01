@@ -110,6 +110,31 @@ fn t_autocomplete_mid_partial_enum() {
 }
 
 #[test]
+fn t_autocomplete_partial_tag_then_missing_field() {
+    #[allow(dead_code)]
+    #[derive(Aargvark)]
+    struct Sub {
+        json: Option<()>,
+        path: String,
+    }
+
+    #[allow(dead_code)]
+    #[derive(Aargvark)]
+    enum Cmd {
+        Lock,
+        Read(Sub),
+        ReadRevisions(Sub),
+    }
+
+    let v = vark_complete::<Cmd>(aargvark::CompleteCursorPosition::Partial, None, svec!["read"]);
+    assert_eq!(v, vec![vec!["read".to_string()], vec!["read-revisions".to_string()]]);
+    let v = vark_complete::<Cmd>(aargvark::CompleteCursorPosition::Partial, None, svec!["lock"]);
+    assert_eq!(v, vec![vec!["lock".to_string()]]);
+    let v = vark_complete::<Cmd>(aargvark::CompleteCursorPosition::Empty, None, svec!["lock"]);
+    assert_eq!(v, Vec::<Vec<String>>::new());
+}
+
+#[test]
 fn t_docstring() {
     #[derive(Aargvark, PartialEq, Debug)]
     /// This is a naya
@@ -232,6 +257,30 @@ fn t_generic() {
 }
 
 #[test]
+fn t_help_same_type_twice() {
+    #[derive(Aargvark)]
+    struct Sub {
+        #[allow(dead_code)]
+        x: String,
+    }
+
+    #[derive(Aargvark)]
+    #[allow(dead_code)]
+    struct Twice {
+        a: Sub,
+        b: Sub,
+    }
+
+    let VarkRet::Help(h) = vark_explicit::<Twice>(Some("prog".into()), svec!["-h"]).unwrap() else {
+        panic!();
+    };
+    let text = console::strip_ansi_codes(&h.render()).to_string();
+    assert!(text.contains("A: SUB "), "{}", text);
+    assert!(text.contains("\nSUB: X"), "{}", text);
+    assert!(!text.contains("(2)"), "{}", text);
+}
+
+#[test]
 fn t_map() {
     let VarkRet::Ok(v) = vark_explicit::<HashMap<String, i32>>(None, svec!["a=2", "b=3"]).unwrap() else {
         panic!();
@@ -313,71 +362,6 @@ fn t_struct_opt_only() {
 }
 
 #[test]
-fn t_varkattr() {
-    #[derive(Aargvark, PartialEq, Debug)]
-    #[vark(break_help)]
-    struct Naya {
-        #[vark(placeholder = "G")]
-        #[vark(flag = "--g")]
-        /// Do a thing
-        f: Option<i32>,
-    }
-
-    let VarkRet::Ok(v) = vark_explicit::<Naya>(None, svec!["--g", "3"]).unwrap() else {
-        panic!();
-    };
-    assert_eq!(v, Naya { f: Some(3) });
-}
-
-#[test]
-fn t_vec() {
-    let VarkRet::Ok(v) = vark_explicit::<Vec<String>>(None, svec!["a", "b"]).unwrap() else {
-        panic!();
-    };
-    assert_eq!(v, svec!["a", "b"]);
-}
-
-#[test]
-fn t_help_same_type_twice() {
-    #[derive(Aargvark)]
-    struct Sub {
-        #[allow(dead_code)]
-        x: String,
-    }
-
-    #[derive(Aargvark)]
-    #[allow(dead_code)]
-    struct Twice {
-        a: Sub,
-        b: Sub,
-    }
-
-    let VarkRet::Help(h) = vark_explicit::<Twice>(Some("prog".into()), svec!["-h"]).unwrap() else {
-        panic!();
-    };
-    let text = console::strip_ansi_codes(&h.render()).to_string();
-    assert!(text.contains("A: SUB "), "{}", text);
-    assert!(text.contains("\nSUB: X"), "{}", text);
-    assert!(!text.contains("(2)"), "{}", text);
-}
-
-#[test]
-fn t_vec_rewind_drops_speculative_errors() {
-    #[derive(Aargvark)]
-    #[allow(dead_code)]
-    struct Spec {
-        items: Vec<aargvark::traits_impls::NotFlag>,
-        rest: Option<u32>,
-    }
-
-    let Err(e) = vark_explicit::<Spec>(Some("prog".into()), svec!["a", "--rest", "notanumber"]) else {
-        panic!();
-    };
-    assert_eq!(e.detail.len(), 1, "{}", e);
-    assert!(e.detail[0].error.contains("invalid digit"), "{}", e);
-}
-
-#[test]
 fn t_tuple_placeholders() {
     #[derive(Aargvark)]
     #[allow(dead_code)]
@@ -429,27 +413,42 @@ fn t_tuple_placeholders() {
 }
 
 #[test]
-fn t_autocomplete_partial_tag_then_missing_field() {
-    #[allow(dead_code)]
-    #[derive(Aargvark)]
-    struct Sub {
-        path: String,
-        json: Option<()>,
+fn t_varkattr() {
+    #[derive(Aargvark, PartialEq, Debug)]
+    #[vark(break_help)]
+    struct Naya {
+        #[vark(placeholder = "G")]
+        #[vark(flag = "--g")]
+        /// Do a thing
+        f: Option<i32>,
     }
 
-    #[allow(dead_code)]
+    let VarkRet::Ok(v) = vark_explicit::<Naya>(None, svec!["--g", "3"]).unwrap() else {
+        panic!();
+    };
+    assert_eq!(v, Naya { f: Some(3) });
+}
+
+#[test]
+fn t_vec() {
+    let VarkRet::Ok(v) = vark_explicit::<Vec<String>>(None, svec!["a", "b"]).unwrap() else {
+        panic!();
+    };
+    assert_eq!(v, svec!["a", "b"]);
+}
+
+#[test]
+fn t_vec_rewind_drops_speculative_errors() {
     #[derive(Aargvark)]
-    enum Cmd {
-        Lock,
-        Read(Sub),
-        ReadRevisions(Sub),
+    #[allow(dead_code)]
+    struct Spec {
+        items: Vec<aargvark::traits_impls::NotFlag>,
+        rest: Option<u32>,
     }
 
-    let v = vark_complete::<Cmd>(aargvark::CompleteCursorPosition::Partial, None, svec!["read"]);
-    assert_eq!(v, vec![vec!["read".to_string()], vec!["read-revisions".to_string()]]);
-    let v = vark_complete::<Cmd>(aargvark::CompleteCursorPosition::Partial, None, svec!["lock"]);
-    assert_eq!(v, vec![vec!["lock".to_string()]]);
-
-    let v = vark_complete::<Cmd>(aargvark::CompleteCursorPosition::Empty, None, svec!["lock"]);
-    assert_eq!(v, Vec::<Vec<String>>::new());
+    let Err(e) = vark_explicit::<Spec>(Some("prog".into()), svec!["a", "--rest", "notanumber"]) else {
+        panic!();
+    };
+    assert_eq!(e.detail.len(), 1, "{}", e);
+    assert!(e.detail[0].error.contains("invalid digit"), "{}", e);
 }

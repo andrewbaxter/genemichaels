@@ -6,7 +6,6 @@ use {
         SplitGroupBuilder,
         SplitGroupIdx,
         new_sg,
-        whitespace::HashLineColumn,
         new_sg_lit,
         sg_general::{
             append_binary,
@@ -24,6 +23,7 @@ use {
             new_sg_bracketed_list,
             new_sg_bracketed_list_common,
         },
+        whitespace::HashLineColumn,
     },
     proc_macro2::{
         LineColumn,
@@ -32,14 +32,13 @@ use {
     quote::ToTokens,
     syn::{
         AngleBracketedGenericArguments,
-        token::Bracket,
-        BareFnArg,
         Expr,
         FnArg,
         GenericArgument,
         GenericParam,
         Generics,
         LifetimeParam,
+        NamedArg,
         Pat,
         Path,
         QSelf,
@@ -50,6 +49,7 @@ use {
         WhereClause,
         WherePredicate,
         spanned::Spanned,
+        token::Bracket,
     },
 };
 
@@ -362,7 +362,7 @@ impl Formattable for &Type {
                 &x.semi_token,
                 &x.len,
             ),
-            Type::BareFn(x) => {
+            Type::FnPtr(x) => {
                 let mut sg = new_sg(out);
                 if let Some(hot) = &x.lifetimes {
                     append_whitespace(out, base_indent, &mut sg, hot.for_token.span.start());
@@ -467,13 +467,15 @@ impl Formattable for &Type {
                 let mut node = new_sg(out);
                 append_whitespace(out, base_indent, &mut node, x.star_token.span.start());
                 node.seg(out, "*");
-                if let Some(t) = &x.const_token {
-                    append_whitespace(out, base_indent, &mut node, t.span.start());
-                    node.seg(out, "const ");
-                }
-                if let Some(t) = &x.mutability {
-                    append_whitespace(out, base_indent, &mut node, t.span.start());
-                    node.seg(out, "mut ");
+                match &x.mutability {
+                    syn::PointerMutability::Const(t) => {
+                        append_whitespace(out, base_indent, &mut node, t.span.start());
+                        node.seg(out, "const ");
+                    },
+                    syn::PointerMutability::Mut(t) => {
+                        append_whitespace(out, base_indent, &mut node, t.span.start());
+                        node.seg(out, "mut ");
+                    },
                 }
                 node.child(x.elem.make_segs(out, base_indent));
                 node.build(out)
@@ -560,31 +562,6 @@ impl Formattable for &Type {
     }
 }
 
-impl Formattable for BareFnArg {
-    fn has_attrs(&self) -> bool {
-        !self.attrs.is_empty()
-    }
-
-    fn make_segs(&self, out: &mut MakeSegsState, base_indent: &Alignment) -> SplitGroupIdx {
-        new_sg_outer_attrs(
-            out,
-            base_indent,
-            &self.attrs,
-            || self.span(),
-            |out: &mut MakeSegsState, base_indent: &Alignment| {
-                if let Some(name) = &self.name {
-                    let mut node = new_sg(out);
-                    node.seg(out, format!("{}: ", name.0));
-                    node.child(self.ty.make_segs(out, base_indent));
-                    node.build(out)
-                } else {
-                    self.ty.make_segs(out, base_indent)
-                }
-            },
-        )
-    }
-}
-
 impl Formattable for FnArg {
     fn has_attrs(&self) -> bool {
         match self {
@@ -604,12 +581,21 @@ impl Formattable for FnArg {
                     let build_self = |out: &mut MakeSegsState, base_indent: &Alignment| {
                         let mut sg = new_sg(out);
                         let mut need_space = false;
-                        if let Some(y) = &x.reference {
-                            append_whitespace(out, base_indent, &mut sg, y.0.span.start());
+                        if let syn::ReceiverKind::Reference(y, lt, m) = &x.kind {
+                            append_whitespace(out, base_indent, &mut sg, y.span.start());
                             sg.seg(out, "&");
-                            if let Some(lt) = &y.1 {
+                            if let Some(lt) = lt {
                                 append_whitespace(out, base_indent, &mut sg, lt.apostrophe.start());
                                 sg.seg(out, lt.to_string());
+                                need_space = true;
+                            }
+                            if let Some(m) = m {
+                                append_whitespace(out, base_indent, &mut sg, m.span.start());
+                                sg.seg(out, format!("{}mut", if need_space {
+                                    " "
+                                } else {
+                                    ""
+                                }));
                                 need_space = true;
                             }
                         }
@@ -630,8 +616,8 @@ impl Formattable for FnArg {
                         }));
                         sg.build(out)
                     };
-                    if let Some(colon) = &x.colon_token {
-                        return new_sg_binary(out, base_indent, build_self, colon.span.start(), ":", x.ty.as_ref());
+                    if let syn::ReceiverKind::Typed(colon, ty) = &x.kind {
+                        return new_sg_binary(out, base_indent, build_self, colon.span.start(), ":", ty.as_ref());
                     } else {
                         return build_self(out, base_indent);
                     }
@@ -745,8 +731,8 @@ impl Formattable for GenericParam {
                         }
                         sg.build(out)
                     };
-                    if let Some(def) = &t.default {
-                        new_sg_binary(out, base_indent, build_base, t.eq_token.unwrap().span.start(), " =", def)
+                    if let Some((eq, def)) = &t.default {
+                        new_sg_binary(out, base_indent, build_base, eq.span.start(), " =", def)
                     } else {
                         build_base(out, base_indent)
                     }
@@ -769,8 +755,8 @@ impl Formattable for GenericParam {
                         sg.child(c.ty.make_segs(out, base_indent));
                         sg.build(out)
                     };
-                    if let Some(def) = &c.default {
-                        new_sg_binary(out, base_indent, build_base, c.eq_token.unwrap().span.start(), " =", def)
+                    if let Some((eq, def)) = &c.default {
+                        new_sg_binary(out, base_indent, build_base, eq.span.start(), " =", def)
                     } else {
                         build_base(out, base_indent)
                     }
@@ -816,6 +802,31 @@ impl Formattable for LifetimeParam {
                     );
                 }
                 node.build(out)
+            },
+        )
+    }
+}
+
+impl Formattable for NamedArg {
+    fn has_attrs(&self) -> bool {
+        !self.attrs.is_empty()
+    }
+
+    fn make_segs(&self, out: &mut MakeSegsState, base_indent: &Alignment) -> SplitGroupIdx {
+        new_sg_outer_attrs(
+            out,
+            base_indent,
+            &self.attrs,
+            || self.span(),
+            |out: &mut MakeSegsState, base_indent: &Alignment| {
+                if let Some(name) = &self.name {
+                    let mut node = new_sg(out);
+                    node.seg(out, format!("{}: ", name.0));
+                    node.child(self.ty.make_segs(out, base_indent));
+                    node.build(out)
+                } else {
+                    self.ty.make_segs(out, base_indent)
+                }
             },
         )
     }
@@ -873,12 +884,9 @@ impl Formattable for TypeParamBound {
                 if t.paren_token.is_some() {
                     sg.seg(out, "(");
                 }
-                match t.modifier {
-                    syn::TraitBoundModifier::None => { },
-                    syn::TraitBoundModifier::Maybe(m) => {
-                        append_whitespace(out, base_indent, &mut sg, m.span.start());
-                        sg.seg(out, "?");
-                    },
+                if let Some(m) = &t.maybe {
+                    append_whitespace(out, base_indent, &mut sg, m.span.start());
+                    sg.seg(out, "?");
                 }
                 if let Some(hot) = &t.lifetimes {
                     append_whitespace(out, base_indent, &mut sg, hot.for_token.span.start());
@@ -934,43 +942,59 @@ impl Formattable for TypeParamBound {
 
 impl Formattable for WherePredicate {
     fn has_attrs(&self) -> bool {
-        false
+        match self {
+            WherePredicate::Type(t) => !t.attrs.is_empty(),
+            WherePredicate::Lifetime(l) => !l.attrs.is_empty(),
+            _ => false,
+        }
     }
 
     fn make_segs(&self, out: &mut MakeSegsState, base_indent: &Alignment) -> SplitGroupIdx {
         #[deny(clippy::wildcard_enum_match_arm)]
         match self {
-            WherePredicate::Type(t) => {
-                let mut sg = new_sg(out);
-                if let Some(hot) = &t.lifetimes {
-                    append_whitespace(out, base_indent, &mut sg, hot.for_token.span.start());
-                    sg.seg(out, "for");
-                    append_bracketed_list_common(
-                        out,
-                        base_indent,
-                        &mut sg,
-                        hot.lt_token.span.start(),
-                        "<",
-                        &hot.lifetimes,
-                        hot.gt_token.span.start(),
-                        "> ",
-                    );
-                }
-                sg.child(t.bounded_ty.make_segs(out, base_indent));
-                sg.seg(out, ":");
-                sg.seg_unsplit(out, " ");
-                append_inline_list(out, base_indent, &mut sg, " +", &t.bounds, InlineListSuffix::<Expr>::None);
-                sg.build(out)
-            },
-            WherePredicate::Lifetime(l) => {
-                let mut sg = new_sg(out);
-                append_whitespace(out, base_indent, &mut sg, l.lifetime.apostrophe.start());
-                sg.seg(out, &l.lifetime);
-                sg.seg(out, ":");
-                sg.seg_unsplit(out, " ");
-                append_inline_list(out, base_indent, &mut sg, " +", &l.bounds, InlineListSuffix::<Expr>::None);
-                sg.build(out)
-            },
+            WherePredicate::Type(t) => new_sg_outer_attrs(
+                out,
+                base_indent,
+                &t.attrs,
+                || self.span(),
+                |out: &mut MakeSegsState, base_indent: &Alignment| {
+                    let mut sg = new_sg(out);
+                    if let Some(hot) = &t.lifetimes {
+                        append_whitespace(out, base_indent, &mut sg, hot.for_token.span.start());
+                        sg.seg(out, "for");
+                        append_bracketed_list_common(
+                            out,
+                            base_indent,
+                            &mut sg,
+                            hot.lt_token.span.start(),
+                            "<",
+                            &hot.lifetimes,
+                            hot.gt_token.span.start(),
+                            "> ",
+                        );
+                    }
+                    sg.child(t.bounded_ty.make_segs(out, base_indent));
+                    sg.seg(out, ":");
+                    sg.seg_unsplit(out, " ");
+                    append_inline_list(out, base_indent, &mut sg, " +", &t.bounds, InlineListSuffix::<Expr>::None);
+                    sg.build(out)
+                },
+            ),
+            WherePredicate::Lifetime(l) => new_sg_outer_attrs(
+                out,
+                base_indent,
+                &l.attrs,
+                || self.span(),
+                |out: &mut MakeSegsState, base_indent: &Alignment| {
+                    let mut sg = new_sg(out);
+                    append_whitespace(out, base_indent, &mut sg, l.lifetime.apostrophe.start());
+                    sg.seg(out, &l.lifetime);
+                    sg.seg(out, ":");
+                    sg.seg_unsplit(out, " ");
+                    append_inline_list(out, base_indent, &mut sg, " +", &l.bounds, InlineListSuffix::<Expr>::None);
+                    sg.build(out)
+                },
+            ),
             _ => unreachable!(),
         }
     }

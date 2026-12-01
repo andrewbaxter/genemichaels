@@ -11,13 +11,13 @@ readme = "./readme.md"
 proc-macro = true
 
 [dependencies]
-convert_case = "0.8"
-darling = "0.20"
+convert_case = "0.12"
+darling = "0.24"
 flowcontrol = "0.2.3"
 genemichaels-lib = { version = "=0.13.0", path = "../genemichaels-lib" }
 proc-macro2 = "1"
 quote = "1"
-syn = "2"
+syn = "3"
 
 [lints.clippy]
 all = "allow"

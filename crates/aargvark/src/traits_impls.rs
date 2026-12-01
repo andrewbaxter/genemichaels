@@ -356,11 +356,13 @@ impl<T: for<'a> serde::Deserialize<'a>> AargvarkFromStr for AargvarkToml<T> {
 
     fn from_str(s: &str) -> Result<Self, String> {
         let b = AargvarkFile::from_str(s)?;
-        match serde_path_to_error::deserialize(
-            toml::Deserializer::new(
-                &String::from_utf8(b.value).map_err(|e| format!("TOML document at {} isn't valid UTF-8: {}", s, e))?,
-            ),
-        ) {
+        let text =
+            String::from_utf8(b.value).map_err(|e| format!("TOML document at {} isn't valid UTF-8: {}", s, e))?;
+        let deserializer = match toml::Deserializer::parse(&text) {
+            Ok(d) => d,
+            Err(e) => return Err(e.to_string()),
+        };
+        match serde_path_to_error::deserialize(deserializer) {
             Ok(v) => return Ok(Self {
                 value: v,
                 source: b.source,

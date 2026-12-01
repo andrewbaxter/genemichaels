@@ -75,81 +75,26 @@ const INJECTIONS: &[(&str, &str)] =
         ("/*\\n*/", "/* injected\n*/"),
     ];
 
-#[derive(Aargvark)]
-struct RunArgs {
-    /// Directory to write the failure report to. Must not exist.
-    out: PathBuf,
-    /// Files, or directories to search for `.rs` files. Must come after all flags.
-    corpus: Vec<PathBuf>,
-    /// Number of comment injections to test per file, in addition to the file itself.
-    /// Defaults to 10, 0 disables.
-    inject: Option<usize>,
-    /// Number of worker processes. Defaults to the number of cores.
-    jobs: Option<usize>,
-    /// Seconds a single case may take before it's considered a hang. Defaults to 30.
-    timeout: Option<u64>,
-    /// Max cases to minimize per failure bucket. Defaults to 3.
-    minimize: Option<usize>,
-    /// Max check attempts while minimizing a single case. Defaults to 3000.
-    minimize_attempts: Option<usize>,
-    /// Formatter config JSON. Defaults to the default config.
-    config: Option<PathBuf>,
-    /// Changes which injections are tested for each file. Defaults to 0.
-    seed: Option<u64>,
-}
-
-#[derive(Aargvark)]
-struct CheckArgs {
-    /// Max check attempts while minimizing. Defaults to 3000.
-    minimize_attempts: Option<usize>,
-    /// Minimize failing files and print the minimized source.
-    minimize: Option<()>,
-    /// Formatter config JSON. Defaults to the default config.
-    config: Option<PathBuf>,
-    /// Files to check.
-    files: Vec<PathBuf>,
-}
-
-#[derive(Aargvark)]
-struct MinimizeArgs {
-    input: PathBuf,
-    output: PathBuf,
-    max_attempts: usize,
-    config: Option<PathBuf>,
-}
-
-#[derive(Aargvark)]
-struct WorkerArgs {
-    config: Option<PathBuf>,
-}
-
 /// Searches for formatter bugs by formatting a corpus of Rust code (plus variants
 /// with injected comments) and checking that formatting doesn't fail, preserves
 /// tokens and comments, and is idempotent.
 #[derive(Aargvark)]
 #[vark(break_help)]
 enum Args {
-    /// Check a corpus and write a report of minimized failures.
-    Run(RunArgs),
     /// Check individual files, printing details of any failure.
     Check(CheckArgs),
     /// Internal: minimize a single failing file.
     Minimize(MinimizeArgs),
+    /// Check a corpus and write a report of minimized failures.
+    Run(RunArgs),
     /// Internal: check files sent on stdin.
     Worker(WorkerArgs),
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
-struct Injection {
-    offset: usize,
-    text: String,
-    context: String,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
 struct Case {
-    path: PathBuf,
     injection: Option<Injection>,
+    path: PathBuf,
 }
 
 impl Case {
@@ -162,18 +107,23 @@ impl Case {
     }
 }
 
-#[derive(Serialize, Deserialize)]
-enum WorkerEvent {
-    CaseStart(Case),
-    Fail(Case, Failure),
-    FileDone,
+#[derive(Aargvark)]
+struct CheckArgs {
+    /// Formatter config JSON. Defaults to the default config.
+    config: Option<PathBuf>,
+    /// Files to check.
+    files: Vec<PathBuf>,
+    /// Minimize failing files and print the minimized source.
+    minimize: Option<()>,
+    /// Max check attempts while minimizing. Defaults to 3000.
+    minimize_attempts: Option<usize>,
 }
 
-#[derive(Serialize, Deserialize)]
-struct WorkerTask {
-    path: PathBuf,
-    inject: usize,
-    seed: u64,
+#[derive(Debug, Clone, Serialize, Deserialize)]
+struct Injection {
+    context: String,
+    offset: usize,
+    text: String,
 }
 
 fn load_config(path: &Option<PathBuf>) -> FormatConfig {
@@ -183,24 +133,6 @@ fn load_config(path: &Option<PathBuf>) -> FormatConfig {
             let text = fs::read_to_string(path).expect("Error reading config");
             return serde_json::from_str(&text).expect("Error parsing config");
         },
-    }
-}
-
-fn self_command(subcommand: &str, config: &Option<PathBuf>) -> Command {
-    let mut command = Command::new(current_exe().unwrap());
-    command.arg(subcommand);
-    if let Some(config) = config {
-        command.arg("--config").arg(config);
-    }
-    return command;
-}
-
-fn print_failure(failure: &Failure) {
-    println!("kind: {:?}", failure.kind);
-    println!("signature: {}", failure.signature);
-    println!("detail:\n{}", failure.detail);
-    if let Some(rendered) = &failure.rendered {
-        println!("rendered:\n{}", rendered);
     }
 }
 
@@ -598,4 +530,72 @@ fn main() {
             eprintln!("Report written to {}", Path::new(&args.out).display());
         },
     }
+}
+
+#[derive(Aargvark)]
+struct MinimizeArgs {
+    config: Option<PathBuf>,
+    input: PathBuf,
+    max_attempts: usize,
+    output: PathBuf,
+}
+
+fn print_failure(failure: &Failure) {
+    println!("kind: {:?}", failure.kind);
+    println!("signature: {}", failure.signature);
+    println!("detail:\n{}", failure.detail);
+    if let Some(rendered) = &failure.rendered {
+        println!("rendered:\n{}", rendered);
+    }
+}
+
+#[derive(Aargvark)]
+struct RunArgs {
+    /// Formatter config JSON. Defaults to the default config.
+    config: Option<PathBuf>,
+    /// Files, or directories to search for `.rs` files. Must come after all flags.
+    corpus: Vec<PathBuf>,
+    /// Number of comment injections to test per file, in addition to the file itself.
+    /// Defaults to 10, 0 disables.
+    inject: Option<usize>,
+    /// Number of worker processes. Defaults to the number of cores.
+    jobs: Option<usize>,
+    /// Max cases to minimize per failure bucket. Defaults to 3.
+    minimize: Option<usize>,
+    /// Max check attempts while minimizing a single case. Defaults to 3000.
+    minimize_attempts: Option<usize>,
+    /// Directory to write the failure report to. Must not exist.
+    out: PathBuf,
+    /// Changes which injections are tested for each file. Defaults to 0.
+    seed: Option<u64>,
+    /// Seconds a single case may take before it's considered a hang. Defaults to 30.
+    timeout: Option<u64>,
+}
+
+fn self_command(subcommand: &str, config: &Option<PathBuf>) -> Command {
+    let mut command = Command::new(current_exe().unwrap());
+    command.arg(subcommand);
+    if let Some(config) = config {
+        command.arg("--config").arg(config);
+    }
+    return command;
+}
+
+#[derive(Aargvark)]
+struct WorkerArgs {
+    config: Option<PathBuf>,
+}
+
+#[derive(Serialize, Deserialize)]
+enum WorkerEvent {
+    CaseStart(Case),
+    Fail(Case, Failure),
+    FileDone,
+}
+
+#[derive(Serialize, Deserialize)]
+struct WorkerTask {
+    inject: usize,
+    path: PathBuf,
+    seed: u64,
 }

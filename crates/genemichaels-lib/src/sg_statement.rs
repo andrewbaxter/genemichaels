@@ -95,9 +95,16 @@ fn new_sg_sig(out: &mut MakeSegsState, base_indent: &Alignment, sig: &Signature)
         append_whitespace(out, base_indent, &mut sg, x.span.start());
         sg.seg(out, "async ");
     }
-    if let Some(x) = sig.unsafety {
-        append_whitespace(out, base_indent, &mut sg, x.span.start());
-        sg.seg(out, "unsafe ");
+    match &sig.safety {
+        syn::Safety::Safe(x) => {
+            append_whitespace(out, base_indent, &mut sg, x.span.start());
+            sg.seg(out, "safe ");
+        },
+        syn::Safety::Unsafe(x) => {
+            append_whitespace(out, base_indent, &mut sg, x.span.start());
+            sg.seg(out, "unsafe ");
+        },
+        syn::Safety::Default => { },
     }
     if let Some(abi) = &sig.abi {
         append_whitespace(out, base_indent, &mut sg, abi.extern_token.span.start());
@@ -245,6 +252,10 @@ impl Formattable for Field {
                     sg.seg(out, &format!("{}: ", n));
                 }
                 sg.child(self.ty.make_segs(out, base_indent));
+                if let Some((eq, default)) = &self.default {
+                    append_whitespace(out, base_indent, &mut sg, eq.span.start());
+                    append_binary(out, base_indent, &mut sg, " =", default);
+                }
                 sg.build(out)
             },
         )
@@ -289,6 +300,17 @@ impl Formattable for ForeignItem {
                 |out: &mut MakeSegsState, base_indent: &Alignment| {
                     let mut sg = new_sg(out);
                     append_vis(out, base_indent, &mut sg, &x.vis);
+                    match &x.safety {
+                        syn::Safety::Safe(t) => {
+                            append_whitespace(out, base_indent, &mut sg, t.span.start());
+                            sg.seg(out, "safe ");
+                        },
+                        syn::Safety::Unsafe(t) => {
+                            append_whitespace(out, base_indent, &mut sg, t.span.start());
+                            sg.seg(out, "unsafe ");
+                        },
+                        syn::Safety::Default => { },
+                    }
                     append_whitespace(out, base_indent, &mut sg, x.static_token.span.start());
                     sg.seg(out, "static ");
                     if let StaticMutability::Mut(x) = x.mutability {
@@ -376,7 +398,7 @@ impl Formattable for ImplItem {
                         let mut sg = new_sg(out);
                         append_vis(out, base_indent, &mut sg, &x.vis);
                         let mut prefix = String::new();
-                        if let Some(d) = x.defaultness {
+                        if let Some(d) = x.modifiers.defaultness {
                             append_whitespace(out, base_indent, &mut sg, d.span.start());
                             prefix.push_str("default ");
                         }
@@ -401,7 +423,7 @@ impl Formattable for ImplItem {
                 |out: &mut MakeSegsState, base_indent: &Alignment| {
                     let mut sg = new_sg(out);
                     append_vis(out, base_indent, &mut sg, &x.vis);
-                    if let Some(def) = &x.defaultness {
+                    if let Some(def) = &x.modifiers.defaultness {
                         append_whitespace(out, base_indent, &mut sg, def.span.start());
                         sg.seg(out, "default ");
                     }
@@ -430,7 +452,7 @@ impl Formattable for ImplItem {
                     let mut sg = new_sg(out);
                     append_vis(out, base_indent, &mut sg, &x.vis);
                     let mut prefix = String::new();
-                    if let Some(d) = x.defaultness {
+                    if let Some(d) = x.modifiers.defaultness {
                         append_whitespace(out, base_indent, &mut sg, d.span.start());
                         prefix.push_str("default ");
                     }
@@ -642,7 +664,7 @@ impl Formattable for Item {
                 |out: &mut MakeSegsState, base_indent: &Alignment| {
                     let mut sg = new_sg(out);
                     let mut prefix = String::new();
-                    if let Some(d) = x.defaultness {
+                    if let Some(d) = x.modifiers.defaultness {
                         append_whitespace(out, base_indent, &mut sg, d.span.start());
                         prefix.push_str("default ");
                     }
@@ -655,8 +677,9 @@ impl Formattable for Item {
                     sg.seg(out, &prefix);
                     append_generics_part_a(out, base_indent, &mut sg, &x.generics);
                     sg.seg(out, " ");
-                    if let Some((bang, base, _)) = &x.trait_ {
-                        if bang.is_some() {
+                    if let Some((base, _)) = &x.trait_ {
+                        if let Some(bang) = &x.modifiers.polarity {
+                            append_whitespace(out, base_indent, &mut sg, bang.span.start());
                             sg.seg(out, "!");
                         }
                         sg.child(build_path(out, base_indent, base));
@@ -824,7 +847,7 @@ impl Formattable for Item {
                         append_whitespace(out, base_indent, &mut sg, u.span.start());
                         prefix.push_str("unsafe ");
                     }
-                    if let Some(a) = x.auto_token {
+                    if let Some(a) = x.modifiers.auto_token {
                         append_whitespace(out, base_indent, &mut sg, a.span.start());
                         prefix.push_str("auto ");
                     }
@@ -909,10 +932,17 @@ impl Formattable for Item {
                     prefix.push_str(&x.ident.to_string());
                     sg.seg(out, &prefix);
                     append_generics_part_a(out, base_indent, &mut sg, &x.generics);
-                    if let Some(wh) = &x.generics.where_clause {
-                        sg.child(build_generics_part_b(out, base_indent, wh));
+                    if matches!(x.where_clause_placement, syn::WhereClausePlacement::Early) {
+                        if let Some(wh) = &x.generics.where_clause {
+                            sg.child(build_generics_part_b(out, base_indent, wh));
+                        }
                     }
                     append_binary(out, base_indent, &mut sg, " =", x.ty.as_ref());
+                    if matches!(x.where_clause_placement, syn::WhereClausePlacement::Late) {
+                        if let Some(wh) = &x.generics.where_clause {
+                            sg.child(build_generics_part_b(out, base_indent, wh));
+                        }
+                    }
                     append_whitespace(out, base_indent, &mut sg, x.semi_token.span.start());
                     sg.seg(out, ";");
                     sg.build(out)
